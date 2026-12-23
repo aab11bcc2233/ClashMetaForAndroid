@@ -34,6 +34,8 @@ app/src/main/assets
 signing.properties
 *.keystore
 *.jks
+# Fixed public debug keystore is tracked base64-encoded
+# (keystore/debug.keystore.b64); the decoded file stays ignored.
 
 # clion cmake build
 cmake-build-*
