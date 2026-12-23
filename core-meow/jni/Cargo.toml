@@ -129,3 +129,25 @@ lwip = { git = "https://github.com/madeye/lwip", rev = "dab00c540cf0606fee14ddd9
 meow-trie = { git = "https://github.com/aab11bcc2233/meow-rs.git", rev = "f758cedb9a743535c67e19434aed86b02cf6937b" }
 async-trait = "0.1"
 smol_str = "0.3"
+
+# Release profile mirrors the meow-rs workspace profile. It must live
+# here: this crate is built standalone, and Cargo does not inherit
+# profiles from git dependencies, so without this the .so builds with
+# defaults (opt-level 3, no LTO, no strip) and lands ~38 MB.
+# panic stays "unwind" (unlike the daemon's "abort"): the glue uses
+# catch_unwind around logbook/traffic/probe/ip-info calls.
+[profile.release]
+lto = true
+strip = true
+codegen-units = 1
+opt-level = "z"
+
+# Data-plane hot loops, same exemptions as the meow-rs workspace.
+[profile.release.package.smoltcp]
+opt-level = 3
+
+[profile.release.package.quiche]
+opt-level = 3
+
+[profile.release.package.shadowsocks]
+opt-level = 3
