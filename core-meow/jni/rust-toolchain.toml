@@ -1,0 +1,7 @@
+[toolchain]
+# Pinned for reproducible CI; meow-rs MSRV is lower.
+channel = "1.100.0"
+components = ["rustfmt"]
+targets = [
+  "aarch64-linux-android",
+]

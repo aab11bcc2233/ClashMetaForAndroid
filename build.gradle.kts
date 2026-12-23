@@ -158,6 +158,35 @@ subprojects {
         }
 
         signingConfigs {
+            // Fixed in-repo debug keystore: CI builds without
+            // signing.properties (clean public workflow) fall back to
+            // the debug config for release; without a fixed keystore
+            // AGP generates a fresh debug key per runner, so each APK
+            // has a different signature and cannot overlay-install.
+            // This keystore is public by design (self-use verification
+            // only, never for distribution). Private builds that
+            // provide signing.properties + release.keystore are
+            // unaffected: release still prefers the "release" config.
+            // Stored base64-encoded (keystore/debug.keystore.b64) and
+            // decoded here at configuration time.
+            val debugKeystore = rootProject.file("keystore/debug.keystore")
+            if (!debugKeystore.exists()) {
+                val encoded = rootProject.file("keystore/debug.keystore.b64")
+                if (encoded.exists()) {
+                    debugKeystore.parentFile.mkdirs()
+                    debugKeystore.writeBytes(
+                        Base64.getMimeDecoder().decode(encoded.readText())
+                    )
+                }
+            }
+            getByName("debug") {
+                storeFile = debugKeystore
+                storeType = "PKCS12"
+                storePassword = "android"
+                keyAlias = "androiddebugkey"
+                keyPassword = "android"
+            }
+
             val keystore = rootProject.file("signing.properties")
             if (keystore.exists()) {
                 create("release") {
