@@ -17,7 +17,6 @@ import java.io.File
 import java.net.HttpURLConnection
 import java.net.InetSocketAddress
 import java.net.URL
-import java.security.SecureRandom
 import java.text.SimpleDateFormat
 import java.util.Locale
 import java.util.TimeZone
@@ -73,7 +72,6 @@ class MeowCore(
     @Volatile private var tunRunning = false
     @Volatile private var systemProxyWanted = false
     @Volatile private var listenerBound = false
-    private var mintedSecret: String = ""
 
     private fun unsupported(feature: String) = CoreEvents.reportUnsupported(name, feature)
     private fun <T> unsupported(feature: String, fallback: T): T {
@@ -117,17 +115,24 @@ class MeowCore(
         seedGeo()
         File(meowHome, "config.yaml").writeText(yaml)
         NativeMeow.nativeSetHomeDir(meowHome.absolutePath)
-        if (mintedSecret.isEmpty()) {
-            mintedSecret = ByteArray(24).also { SecureRandom().nextBytes(it) }
-                .joinToString("") { "%02x".format(it) }
+        // No minted secret: meow-android minted a random one, which
+        // made the web dashboard unusable (nobody knew the secret).
+        // Like mihomo/Concord, the secret is the override/profile
+        // `secret:` (merged in Rust) or none. Default bind is
+        // loopback; a non-loopback controller without a secret is
+        // LAN-open, so log that loudly.
+        val secret = merged?.secret?.takeIf { it.isNotEmpty() } ?: ""
+        val hasSecret = secret.isNotEmpty() ||
+            effective?.get("hasSecret")?.jsonPrimitive?.booleanOrNull == true
+        if (!addr.startsWith("127.") && !addr.startsWith("[::1]") && !hasSecret) {
+            DiagLog.log("meow", "WARNING external-controller $addr has no secret; dashboard/API open to LAN")
         }
-        val secret = merged?.secret?.takeIf { it.isNotEmpty() } ?: mintedSecret
         apiAddr = addr
         val rc = NativeMeow.nativeStartEngine(addr, secret, "", false, false)
         check(rc == 0) { "meow engine start failed: ${NativeMeow.nativeGetLastError()}" }
         api.baseUrl = "http://127.0.0.1:${addr.substringAfterLast(':')}"
         api.secret = NativeMeow.nativeApiSecret().orEmpty()
-        DiagLog.log("meow", "engine started api=$addr")
+        DiagLog.log("meow", "engine started api=$addr dashboard=http://$addr/ui/ secret=${if (hasSecret) "set" else "none"}")
     }
 
     private fun reloadViaPut(yaml: String) {

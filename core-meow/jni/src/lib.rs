@@ -481,10 +481,12 @@ async fn start_engine_async(
             rule_provider_refresh,
             proxy_provider_refresh,
             listeners_for_api,
-            // No external web UI dashboard — the app talks to the API
-            // directly (added in meow-rs v0.15.1, #223).
-            None,
-            None,
+            // Dashboard at /ui/: profile `external-ui` dir when set
+            // (relative resolves under the meow home), else meow-api's
+            // built-in panel. Was None/None from meow-android, whose
+            // app has its own UI; CMFA users expect the web dashboard.
+            config.api.external_ui.as_deref(),
+            config.api.external_ui_name.as_deref(),
             dns_server,
             config.provider_dialer_registry.clone(),
             // Android has no NTP supervisor to reconcile on API commits.
