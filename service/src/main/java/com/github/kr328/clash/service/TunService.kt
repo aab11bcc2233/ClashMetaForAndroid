@@ -8,6 +8,7 @@ import android.net.VpnService
 import android.os.Build
 import com.github.kr328.clash.common.compat.pendingIntentFlags
 import com.github.kr328.clash.common.constants.Components
+import com.github.kr328.clash.common.log.DiagLog
 import com.github.kr328.clash.common.log.Log
 import com.github.kr328.clash.service.clash.clashRuntime
 import com.github.kr328.clash.service.clash.module.*
@@ -49,9 +50,11 @@ class TunService : VpnService(), CoroutineScope by CoroutineScope(Dispatchers.De
             while (isActive) {
                 val quit = select<Boolean> {
                     close.onEvent {
+                        DiagLog.log("tun", "close requested (user stop broadcast)")
                         true
                     }
                     config.onEvent {
+                        DiagLog.log("tun", "configuration module quit: ${it.message}")
                         reason = it.message
 
                         true
@@ -68,11 +71,13 @@ class TunService : VpnService(), CoroutineScope by CoroutineScope(Dispatchers.De
                 if (quit) break
             }
         } catch (e: Exception) {
+            DiagLog.log("tun", "runtime failed", e)
             Log.e("Create clash runtime: ${e.message}", e)
 
             reason = e.message
         } finally {
             withContext(NonCancellable) {
+                DiagLog.log("tun", "runtime exiting, stopSelf reason=${reason ?: "none"}")
                 tun.close()
 
                 stopSelf()
@@ -83,10 +88,15 @@ class TunService : VpnService(), CoroutineScope by CoroutineScope(Dispatchers.De
     override fun onCreate() {
         super.onCreate()
 
-        if (StatusProvider.serviceRunning)
+        DiagLog.log("tun", "onCreate serviceRunning=${StatusProvider.serviceRunning}")
+        DiagLog.memorySnapshot("tun onCreate")
+        if (StatusProvider.serviceRunning) {
+            DiagLog.log("tun", "duplicate TunService, stopSelf")
             return stopSelf()
+        }
 
         StatusProvider.serviceRunning = true
+        StatusProvider.vpnIntended = true
 
         StaticNotificationModule.createNotificationChannel(this)
         StaticNotificationModule.notifyLoadingNotification(this)
@@ -95,12 +105,23 @@ class TunService : VpnService(), CoroutineScope by CoroutineScope(Dispatchers.De
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        DiagLog.log("tun", "onStartCommand flags=$flags startId=$startId intent=${intent?.action}")
         sendClashStarted()
 
         return super.onStartCommand(intent, flags, startId)
     }
 
+    override fun onRevoke() {
+        // System took the VPN away (another VPN app, user toggled it
+        // off in system settings, always-on change, ...). Clear the
+        // intent so recovery does not fight the new VPN owner.
+        StatusProvider.vpnIntended = false
+        DiagLog.log("tun", "onRevoke: VPN revoked by system, intent cleared")
+        super.onRevoke()
+    }
+
     override fun onDestroy() {
+        DiagLog.log("tun", "onDestroy reason=${reason ?: "none"}")
         TunModule.requestStop()
 
         StatusProvider.serviceRunning = false

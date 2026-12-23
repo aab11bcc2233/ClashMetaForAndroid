@@ -20,8 +20,9 @@ import com.github.kr328.clash.design.ui.ToastDuration
 import com.github.kr328.clash.util.startClashService
 import com.github.kr328.clash.util.stopClashService
 import com.github.kr328.clash.util.withClash
+import com.github.kr328.clash.util.queryLanIpv4
 import com.github.kr328.clash.util.withProfile
-import com.github.kr328.clash.core.bridge.*
+import com.github.kr328.clash.core.Clash
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.selects.select
@@ -79,7 +80,11 @@ class MainActivity : BaseActivity<MainDesign>() {
                             design.showAbout(queryAppVersionName())
                     }
                 }
-                if (clashRunning) {
+                // Gate on activityStarted like the other activities:
+                // main() lives until onDestroy, so without this the 1s
+                // tick (traffic + LAN + PSS) keeps running with the UI
+                // hidden. ActivityStart re-fetches on return.
+                if (clashRunning && activityStarted) {
                     ticker.onReceive {
                         design.fetchTraffic()
                     }
@@ -90,6 +95,8 @@ class MainActivity : BaseActivity<MainDesign>() {
 
     private suspend fun MainDesign.fetch() {
         setClashRunning(clashRunning)
+        fetchLanInfo()
+        fetchMemoryInfo()
 
         val state = withClash {
             queryTunnelState()
@@ -109,6 +116,58 @@ class MainActivity : BaseActivity<MainDesign>() {
     private suspend fun MainDesign.fetchTraffic() {
         withClash {
             setForwarded(queryTrafficTotal())
+        }
+        // Rides the 1s traffic tick: picks up Wi-Fi switches and profile
+        // reloads without a separate network callback or faster polling.
+        fetchLanInfo()
+        fetchMemoryInfo()
+    }
+
+    private suspend fun MainDesign.fetchMemoryInfo() {
+        if (!clashRunning) {
+            setMemoryInfo(null)
+            return
+        }
+
+        // :background process PSS (kernel included), shell-read there;
+        // kernel-agnostic, works the same after a kernel swap.
+        val pssKb = withClash { queryMemoryPssKb() }
+        if (pssKb <= 0) {
+            setMemoryInfo(null)
+            return
+        }
+
+        setMemoryInfo(getString(DesignR.string.format_memory, (pssKb + 512) / 1024))
+    }
+
+    private suspend fun MainDesign.fetchLanInfo() {
+        if (!clashRunning) {
+            setLanInfo(null, null)
+            return
+        }
+
+        val ip = queryLanIpv4()
+        if (ip == null) {
+            setLanInfo(null, null)
+            return
+        }
+
+        val configuration = withClash { queryConfiguration() }
+        val port = listOf(
+            configuration.mixedPort,
+            configuration.socksPort,
+            configuration.httpPort,
+        ).firstOrNull { it > 0 }
+
+        if (configuration.allowLan && port != null) {
+            val address = "$ip:$port"
+            val lock = if (configuration.hasAuthentication) " \uD83D\uDD12" else ""
+            setLanInfo(
+                getString(DesignR.string.format_lan_sharing, address) + lock,
+                address,
+            )
+        } else {
+            setLanInfo(ip, ip)
         }
     }
 
@@ -144,7 +203,7 @@ class MainActivity : BaseActivity<MainDesign>() {
 
     private suspend fun queryAppVersionName(): String {
         return withContext(Dispatchers.IO) {
-            packageManager.getPackageInfo(packageName, 0).versionName + "\n" + Bridge.nativeCoreVersion().replace("_", "-")
+            packageManager.getPackageInfo(packageName, 0).versionName + "\n" + Clash.coreVersion().replace("_", "-")
         }
     }
 

@@ -4,6 +4,16 @@ import android.content.Context
 import com.github.kr328.clash.design.R
 import java.util.concurrent.TimeUnit
 
+/**
+ * "x ago" for an updated-at timestamp; 0/negative means never loaded
+ * (e.g. a provider whose first fetch has not succeeded yet), which must
+ * not render as days since the epoch.
+ */
+fun Long.updatedAtString(currentTime: Long, context: Context): String {
+    return if (this <= 0) context.getString(R.string.never)
+    else (currentTime - this).elapsedIntervalString(context)
+}
+
 fun Long.elapsedIntervalString(context: Context): String {
     val day = TimeUnit.MILLISECONDS.toDays(this)
     val hour = TimeUnit.MILLISECONDS.toHours(this)

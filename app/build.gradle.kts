@@ -8,8 +8,43 @@ plugins {
     id("com.android.application")
 }
 
+// Kernel selection: -PproxyCore=concord packages the Concord adapter
+// (core-concord + libconcord.so); default mihomo keeps the original Go
+// core. A Gradle property instead of a second flavor dimension: the root
+// script already gives every module alpha/meta flavors, and another
+// dimension would multiply every module's variants (incl. the golang
+// plugin's per-flavor source sets) for a build-time-only choice.
+val proxyCore = providers.gradleProperty("proxyCore").orElse("mihomo").get()
+require(proxyCore in listOf("mihomo", "concord")) { "proxyCore must be mihomo or concord" }
+
+android {
+    defaultConfig {
+        buildConfigField("String", "PROXY_CORE", "\"$proxyCore\"")
+    }
+    if (proxyCore == "concord") {
+        // Belt and braces: even if geo files from an earlier mihomo
+        // build are lying in src/main/assets, keep them out of the
+        // concord APK (downloadGeoFiles below also skips them).
+        packaging {
+            resources {
+                excludes += setOf(
+                    "geoip.metadb", "geosite.dat", "ASN.mmdb", "BundleMRS.7z"
+                )
+            }
+        }
+    }
+}
+
 dependencies {
     compileOnly(project(":hideapi"))
+
+    // compileOnly in mihomo builds so the adapter's Kotlin is still
+    // type-checked by default CI, without packaging it or its .so files.
+    if (proxyCore == "concord") {
+        implementation(project(":core-concord"))
+    } else {
+        compileOnly(project(":core-concord"))
+    }
 
     implementation(project(":core"))
     implementation(project(":service"))
@@ -26,6 +61,9 @@ dependencies {
     implementation(libs.google.material)
     implementation(libs.quickie.bundled)
     implementation(libs.androidx.activity.ktx)
+    // VPN auto-recovery periodic check (VpnRecovery). Plain
+    // work-runtime: the -ktx artifact is empty since 2.9.0.
+    implementation(libs.androidx.work)
 }
 
 tasks.getByName("clean", type = Delete::class) {
@@ -42,7 +80,15 @@ task("downloadGeoFiles") {
         // "https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/country.mmdb" to "country.mmdb",
         "https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/GeoLite2-ASN.mmdb" to "ASN.mmdb",
         "https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/BundleMRS.7z" to "BundleMRS.7z",
-    )
+    ).filterValues {
+        // Concord builds bundle no geo data at all: the kernel loads
+        // geo files on demand only when a rule actually needs one
+        // (GEOIP/GEOSITE/IP-ASN, geosite: references), and then
+        // downloads the missing file itself from geox-url and
+        // recompiles. Rule-set-only profiles never touch them, and
+        // BundleMRS.7z is never read. ~31.7MB raw saved.
+        proxyCore != "concord"
+    }
 
     doLast {
         geoFilesUrls.forEach { (downloadUrl, outputFileName) ->

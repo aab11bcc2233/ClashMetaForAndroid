@@ -3,10 +3,26 @@ package com.github.kr328.clash.core.model
 import android.os.Parcel
 import android.os.Parcelable
 import com.github.kr328.clash.core.util.Parcelizer
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 @Serializable
-class UiConfiguration : Parcelable {
+class UiConfiguration(
+    @SerialName("mixed-port")
+    var mixedPort: Int = 0,
+
+    @SerialName("socks-port")
+    var socksPort: Int = 0,
+
+    @SerialName("port")
+    var httpPort: Int = 0,
+
+    @SerialName("allow-lan")
+    var allowLan: Boolean = false,
+
+    @SerialName("has-authentication")
+    var hasAuthentication: Boolean = false,
+) : Parcelable {
     override fun writeToParcel(parcel: Parcel, flags: Int) {
         Parcelizer.encodeToParcel(serializer(), parcel, this)
     }

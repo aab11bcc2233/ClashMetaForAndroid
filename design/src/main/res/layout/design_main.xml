@@ -12,6 +12,12 @@
             name="forwarded"
             type="String" />
         <variable
+            name="lanInfo"
+            type="String" />
+        <variable
+            name="memoryInfo"
+            type="String" />
+        <variable
             name="mode"
             type="String" />
         <variable
@@ -78,11 +84,14 @@
                 </LinearLayout>
 
                 <com.github.kr328.clash.design.view.LargeActionCard
+                    android:id="@+id/status_card"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginVertical="@dimen/main_card_margin_vertical"
                     android:onClick="@{() -> self.request(Request.ToggleStatus)}"
                     android:theme="@style/AppThemeDark"
+                    app:detail="@{clashRunning ? lanInfo : null}"
+                    app:extra="@{clashRunning ? memoryInfo : null}"
                     app:cardBackgroundColor="@{clashRunning ? colorClashStarted : colorClashStopped}"
                     app:icon="@{clashRunning ? @drawable/ic_outline_check_circle : @drawable/ic_outline_not_interested}"
                     app:subtext="@{clashRunning ? @string/format_traffic_forwarded(forwarded) : @string/tap_to_start}"

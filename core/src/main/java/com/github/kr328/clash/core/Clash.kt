@@ -1,260 +1,71 @@
 package com.github.kr328.clash.core
 
-import com.github.kr328.clash.core.bridge.*
+import com.github.kr328.clash.common.log.CoreMemory
+import com.github.kr328.clash.core.api.CoreEvents
+import com.github.kr328.clash.core.api.PassthroughDialect
+import com.github.kr328.clash.core.api.ProfileDialect
+import com.github.kr328.clash.core.api.ProxyCore
 import com.github.kr328.clash.core.model.*
-import com.github.kr328.clash.core.util.parseInetSocketAddress
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.ReceiveChannel
-import kotlinx.serialization.builtins.ListSerializer
-import kotlinx.serialization.builtins.serializer
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.jsonPrimitive
 import java.io.File
 import java.net.InetSocketAddress
 
+/**
+ * Forwarding shell kept for caller compatibility (app/service reference Clash).
+ * Swap [core] to change kernels; default is the original mihomo adapter.
+ */
 object Clash {
-    enum class OverrideSlot {
-        Persist, Session
-    }
+    enum class OverrideSlot { Persist, Session }
 
-    private val ConfigurationOverrideJson = Json {
-        ignoreUnknownKeys = true
-        encodeDefaults = false
-    }
+    @Volatile
+    var core: ProxyCore = MihomoCore()
 
-    fun reset() {
-        Bridge.nativeReset()
-    }
+    /** Dialect translation applied before load; swap with the kernel. */
+    @Volatile
+    var dialect: ProfileDialect = PassthroughDialect
 
-    fun forceGc() {
-        Bridge.nativeForceGc()
-    }
-
-    fun suspendCore(suspended: Boolean) {
-        Bridge.nativeSuspend(suspended)
-    }
-
-    fun queryTunnelState(): TunnelState {
-        val json = Bridge.nativeQueryTunnelState()
-
-        return Json.decodeFromString(TunnelState.serializer(), json)
-    }
-
-    fun queryTrafficNow(): Traffic {
-        return Bridge.nativeQueryTrafficNow()
-    }
-
-    fun queryTrafficTotal(): Traffic {
-        return Bridge.nativeQueryTrafficTotal()
-    }
-
-    fun notifyDnsChanged(dns: List<String>) {
-        Bridge.nativeNotifyDnsChanged(dns.toSet().joinToString(separator = ","))
-    }
-
-    fun notifyTimeZoneChanged(name: String, offset: Int) {
-        Bridge.nativeNotifyTimeZoneChanged(name, offset)
-    }
-
-    fun notifyInstalledAppsChanged(uids: List<Pair<Int, String>>) {
-        val uidList = uids.joinToString(separator = ",") { "${it.first}:${it.second}" }
-
-        Bridge.nativeNotifyInstalledAppChanged(uidList)
-    }
-
-    fun startTun(
-        fd: Int,
-        stack: String,
-        gateway: String,
-        portal: String,
-        dns: String,
+    fun coreVersion(): String = core.coreVersion()
+    fun reset() = core.reset()
+    fun forceGc() = core.forceGc()
+    fun suspendCore(suspended: Boolean) = core.suspendCore(suspended)
+    fun queryMemory(release: Boolean = false): CoreMemory? = core.queryMemory(release)
+    fun queryTunnelState(): TunnelState = core.queryTunnelState()
+    fun queryTrafficNow(): Traffic = core.queryTrafficNow()
+    fun queryTrafficTotal(): Traffic = core.queryTrafficTotal()
+    fun notifyDnsChanged(dns: List<String>) = core.notifyDnsChanged(dns)
+    fun notifyTimeZoneChanged(name: String, offset: Int) = core.notifyTimeZoneChanged(name, offset)
+    fun notifyInstalledAppsChanged(uids: List<Pair<Int, String>>) = core.notifyInstalledAppsChanged(uids)
+    fun startTun(fd: Int, stack: String, gateway: String, portal: String, dns: String,
         markSocket: (Int) -> Boolean,
         querySocketUid: (protocol: Int, source: InetSocketAddress, target: InetSocketAddress) -> Int
-    ) {
-        Bridge.nativeStartTun(fd, stack, gateway, portal, dns, object : TunInterface {
-            override fun markSocket(fd: Int) {
-                markSocket(fd)
-            }
-
-            override fun querySocketUid(protocol: Int, source: String, target: String): Int {
-                return querySocketUid(
-                    protocol,
-                    parseInetSocketAddress(source),
-                    parseInetSocketAddress(target)
-                )
-            }
-        })
-    }
-
-    fun stopTun() {
-        Bridge.nativeStopTun()
-    }
-
-    fun startHttp(listenAt: String): String? {
-        return Bridge.nativeStartHttp(listenAt)
-    }
-
-    fun stopHttp() {
-        Bridge.nativeStopHttp()
-    }
-
-    fun queryGroupNames(excludeNotSelectable: Boolean): List<String> {
-        val names = Json.Default.decodeFromString(
-            JsonArray.serializer(),
-            Bridge.nativeQueryGroupNames(excludeNotSelectable)
-        )
-
-        return names.map {
-            require(it.jsonPrimitive.isString)
-
-            it.jsonPrimitive.content
-        }
-    }
-
-    fun queryGroup(name: String, sort: ProxySort): ProxyGroup {
-        return Bridge.nativeQueryGroup(name, sort.name)
-            ?.let { Json.Default.decodeFromString(ProxyGroup.serializer(), it) }
-            ?: ProxyGroup("Unknown", emptyList(), "")
-    }
-
-    fun healthCheck(name: String): CompletableDeferred<Unit> {
-        return CompletableDeferred<Unit>().apply {
-            Bridge.nativeHealthCheck(this, name)
-        }
-    }
-
-    fun healthCheckAll() {
-        Bridge.nativeHealthCheckAll()
-    }
-
-    fun patchSelector(selector: String, name: String): Boolean {
-        return Bridge.nativePatchSelector(selector, name)
-    }
-
-    fun fetchAndValid(
-        path: File,
-        url: String,
-        force: Boolean,
-        reportStatus: (FetchStatus) -> Unit
-    ): CompletableDeferred<Unit> {
-        return CompletableDeferred<Unit>().apply {
-            Bridge.nativeFetchAndValid(
-                object : FetchCallback {
-                    override fun report(statusJson: String) {
-                        reportStatus(
-                            Json.Default.decodeFromString(
-                                FetchStatus.serializer(),
-                                statusJson
-                            )
-                        )
-                    }
-
-                    override fun complete(error: String?) {
-                        if (error != null)
-                            completeExceptionally(ClashException(error))
-                        else
-                            complete(Unit)
-                    }
-                },
-                path.absolutePath,
-                url,
-                force
-            )
-        }
-    }
-
+    ) = core.startTun(fd, stack, gateway, portal, dns, markSocket, querySocketUid)
+    fun stopTun() = core.stopTun()
+    fun startHttp(listenAt: String): String? = core.startHttp(listenAt)
+    fun stopHttp() = core.stopHttp()
+    fun queryGroupNames(excludeNotSelectable: Boolean): List<String> = core.queryGroupNames(excludeNotSelectable)
+    fun queryGroup(name: String, sort: ProxySort): ProxyGroup = core.queryGroup(name, sort)
+    fun healthCheck(name: String): CompletableDeferred<Unit> = core.healthCheck(name)
+    fun healthCheckAll() = core.healthCheckAll()
+    fun patchSelector(selector: String, name: String): Boolean = core.patchSelector(selector, name)
+    fun fetchAndValid(path: File, url: String, force: Boolean, reportStatus: (FetchStatus) -> Unit): CompletableDeferred<Unit> =
+        core.fetchAndValid(path, url, force, reportStatus)
     fun load(path: File): CompletableDeferred<Unit> {
-        return CompletableDeferred<Unit>().apply {
-            Bridge.nativeLoad(this, path.absolutePath)
-        }
+        val translated = dialect.translate(path, core.name)
+        translated.warnings.forEach { CoreEvents.reportUnsupported(core.name, it) }
+        return core.load(translated.file)
     }
-
-    fun queryProviders(): List<Provider> {
-        val providers =
-            Json.Default.decodeFromString(JsonArray.serializer(), Bridge.nativeQueryProviders())
-
-        return List(providers.size) {
-            Json.Default.decodeFromJsonElement(Provider.serializer(), providers[it])
-        }
-    }
-
-    fun updateProvider(type: Provider.Type, name: String): CompletableDeferred<Unit> {
-        return CompletableDeferred<Unit>().apply {
-            Bridge.nativeUpdateProvider(this, type.toString(), name)
-        }
-    }
-
-    fun queryOverride(slot: OverrideSlot): ConfigurationOverride {
-        return try {
-            ConfigurationOverrideJson.decodeFromString(
-                ConfigurationOverride.serializer(),
-                Bridge.nativeReadOverride(slot.ordinal)
-            )
-        } catch (e: Exception) {
-            ConfigurationOverride()
-        }
-    }
-
-    fun patchOverride(slot: OverrideSlot, configuration: ConfigurationOverride) {
-        Bridge.nativeWriteOverride(
-            slot.ordinal,
-            ConfigurationOverrideJson.encodeToString(
-                ConfigurationOverride.serializer(),
-                configuration
-            )
-        )
-    }
-
-    fun clearOverride(slot: OverrideSlot) {
-        Bridge.nativeClearOverride(slot.ordinal)
-    }
-
-    fun queryConfiguration(): UiConfiguration {
-        return Json.Default.decodeFromString(
-            UiConfiguration.serializer(),
-            Bridge.nativeQueryConfiguration()
-        )
-    }
-
-    fun subscribeLogcat(): ReceiveChannel<LogMessage> {
-        return Channel<LogMessage>(32).apply {
-            Bridge.nativeSubscribeLogcat(object : LogcatInterface {
-                override fun received(jsonPayload: String) {
-                    trySend(Json.decodeFromString(LogMessage.serializer(), jsonPayload))
-                }
-            })
-        }
-    }
-
-    fun setAgeSecretKey(key: String?) {
-        Bridge.nativeSetAgeSecretKey(key)
-    }
-
-    fun genX25519KeyPair(): AgeKeyPair {
-        return parseAgeKeyPair(checkNotNull(Bridge.nativeGenX25519KeyPair()))
-    }
-
-    fun genHybridKeyPair(): AgeKeyPair {
-        return parseAgeKeyPair(checkNotNull(Bridge.nativeGenHybridKeyPair()))
-    }
-
-    fun veritySecretKeys(vararg secretKeys: String): Boolean {
-        return Bridge.nativeVeritySecretKeys(secretKeys.firstOrNull() ?: "")
-    }
-
-    fun toPublicKeys(vararg secretKeys: String): List<String> {
-        return Bridge.nativeToPublicKeys(secretKeys.firstOrNull() ?: "")
-            ?.let { Json.Default.decodeFromString(ListSerializer(String.serializer()), it) }
-            ?: emptyList()
-    }
-
-    fun verityPublicKeys(vararg publicKeys: String): Boolean {
-        return Bridge.nativeVerityPublicKeys(publicKeys.firstOrNull() ?: "")
-    }
-
-    private fun parseAgeKeyPair(value: String): AgeKeyPair {
-        return Json.Default.decodeFromString(AgeKeyPair.serializer(), value)
-    }
+    fun queryProviders(): List<Provider> = core.queryProviders()
+    fun updateProvider(type: Provider.Type, name: String): CompletableDeferred<Unit> = core.updateProvider(type, name)
+    fun queryOverride(slot: OverrideSlot): ConfigurationOverride = core.queryOverride(slot)
+    fun patchOverride(slot: OverrideSlot, configuration: ConfigurationOverride) = core.patchOverride(slot, configuration)
+    fun clearOverride(slot: OverrideSlot) = core.clearOverride(slot)
+    fun queryConfiguration(): UiConfiguration = core.queryConfiguration()
+    fun subscribeLogcat(): ReceiveChannel<LogMessage> = core.subscribeLogcat()
+    fun setAgeSecretKey(key: String?) = core.setAgeSecretKey(key)
+    fun genX25519KeyPair(): AgeKeyPair = core.genX25519KeyPair()
+    fun genHybridKeyPair(): AgeKeyPair = core.genHybridKeyPair()
+    fun veritySecretKeys(vararg secretKeys: String): Boolean = core.veritySecretKeys(*secretKeys)
+    fun toPublicKeys(vararg secretKeys: String): List<String> = core.toPublicKeys(*secretKeys)
+    fun verityPublicKeys(vararg publicKeys: String): Boolean = core.verityPublicKeys(*publicKeys)
 }

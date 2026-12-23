@@ -1,6 +1,7 @@
 package com.github.kr328.clash.service
 
 import android.content.Context
+import com.github.kr328.clash.common.log.DiagLog
 import com.github.kr328.clash.common.log.Log
 import com.github.kr328.clash.core.Clash
 import com.github.kr328.clash.core.model.*
@@ -24,6 +25,11 @@ class ClashManager(private val context: Context) : IClashManager,
 
     override fun queryTrafficTotal(): Long {
         return Clash.queryTrafficTotal()
+    }
+
+    override fun queryMemoryPssKb(): Long {
+        // Runs in :background, so this is the kernel process's PSS.
+        return DiagLog.processPssKb()
     }
 
     override fun queryProxyGroupNames(excludeNotSelectable: Boolean): List<String> {

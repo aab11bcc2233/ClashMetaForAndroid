@@ -55,7 +55,7 @@
             android:layout_centerVertical="true"
             android:layout_marginEnd="@dimen/item_midden_margin"
             android:layout_toStartOf="@id/end_view"
-            android:text="@{IntervalKt.elapsedIntervalString(currentTime.value - state.updatedAt, context)}" />
+            android:text="@{IntervalKt.updatedAtString(state.updatedAt, currentTime.value, context)}" />
 
         <View
             android:id="@+id/divider"

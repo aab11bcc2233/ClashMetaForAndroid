@@ -1,7 +1,12 @@
 package com.github.kr328.clash.design
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.view.View
+import androidx.core.content.getSystemService
+import com.github.kr328.clash.design.ui.ToastDuration
+import kotlinx.coroutines.launch
 import androidx.appcompat.app.AlertDialog
 import com.github.kr328.clash.core.model.TunnelState
 import com.github.kr328.clash.core.util.trafficTotal
@@ -43,6 +48,24 @@ class MainDesign(context: Context) : Design<MainDesign.Request>(context) {
         }
     }
 
+    // LAN line under the forwarded-traffic subtext; null hides it.
+    // Tapping it copies copyText (IP or IP:port) instead of toggling.
+    private var lanCopyText: String? = null
+
+    suspend fun setLanInfo(text: String?, copyText: String?) {
+        withContext(Dispatchers.Main) {
+            lanCopyText = copyText
+            binding.lanInfo = text
+        }
+    }
+
+    // Memory line under the LAN line; null hides it.
+    suspend fun setMemoryInfo(text: String?) {
+        withContext(Dispatchers.Main) {
+            binding.memoryInfo = text
+        }
+    }
+
     suspend fun setForwarded(value: Long) {
         withContext(Dispatchers.Main) {
             binding.forwarded = value.trafficTotal()
@@ -80,6 +103,13 @@ class MainDesign(context: Context) : Design<MainDesign.Request>(context) {
 
     init {
         binding.self = this
+
+        binding.statusCard.setOnDetailClickListener {
+            val text = lanCopyText ?: return@setOnDetailClickListener
+            val data = ClipData.newPlainText("lan_address", text)
+            context.getSystemService<ClipboardManager>()?.setPrimaryClip(data)
+            launch { showToast(R.string.copied, ToastDuration.Short) }
+        }
 
         binding.colorClashStarted = context.resolveThemedColor(com.google.android.material.R.attr.colorPrimary)
         binding.colorClashStopped = context.resolveThemedColor(R.attr.colorClashStopped)

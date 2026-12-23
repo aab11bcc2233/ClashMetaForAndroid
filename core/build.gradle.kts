@@ -11,7 +11,16 @@ plugins {
 
 val golangSource = file("src/main/golang/native")
 
-golang {
+// Concord builds ship no mihomo Go kernel: skip the golang source sets
+// (no externalGolangBuild tasks, no libclash.so) and the CMake bridge
+// (no libbridge.so) entirely. The Bridge/MihomoCore Kotlin stays compiled
+// but is never touched — Clash.core is swapped in attachBaseContext and
+// nothing else references Bridge (MainActivity's version string goes
+// through ProxyCore.coreVersion). Default mihomo builds are unchanged.
+val proxyCore = providers.gradleProperty("proxyCore").orElse("mihomo").get()
+val buildMihomoNative = proxyCore != "concord"
+
+if (buildMihomoNative) golang {
     sourceSets {
         create("alpha") {
             tags.set(listOf("foss","with_gvisor","cmfa"))
@@ -29,6 +38,15 @@ golang {
 }
 
 android {
+    if (!buildMihomoNative) {
+        // Belt and braces: even if a stale libclash/libbridge is lying in
+        // a jniLibs dir, keep it out of the concord APK.
+        packaging {
+            jniLibs {
+                excludes += setOf("**/libclash.so", "**/libbridge.so")
+            }
+        }
+    }
     productFlavors {
         all {
             externalNativeBuild {
@@ -41,9 +59,11 @@ android {
         }
     }
 
-    externalNativeBuild {
-        cmake {
-            path = file("src/main/cpp/CMakeLists.txt")
+    if (buildMihomoNative) {
+        externalNativeBuild {
+            cmake {
+                path = file("src/main/cpp/CMakeLists.txt")
+            }
         }
     }
 }
@@ -59,12 +79,16 @@ dependencies {
 afterEvaluate {
     tasks.withType(GolangBuildTask::class.java).forEach {
         it.inputs.dir(golangSource)
+        // The plugin stays applied (its Kotlin DSL accessor is used
+        // above); with no source sets it should create no build tasks,
+        // but disable any it does create in concord builds.
+        if (!buildMihomoNative) it.enabled = false
     }
 }
 
 val abis = listOf("arm64-v8a" to "Arm64V8a", "armeabi-v7a" to "ArmeabiV7a", "x86" to "X86", "x86_64" to "X8664")
 
-androidComponents.onVariants { variant ->
+if (buildMihomoNative) androidComponents.onVariants { variant ->
     val cmakeName = if (variant.buildType == "debug") "Debug" else "RelWithDebInfo"
 
     abis.forEach { (abi, goAbi) ->

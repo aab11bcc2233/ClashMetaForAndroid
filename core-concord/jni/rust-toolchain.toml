@@ -1,0 +1,7 @@
+[toolchain]
+# Keep in step with concord/rust-toolchain.toml at the pinned commit.
+channel = "1.100.0"
+components = ["rustfmt"]
+targets = [
+  "aarch64-linux-android",
+]

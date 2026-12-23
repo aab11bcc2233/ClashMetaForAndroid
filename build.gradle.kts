@@ -51,8 +51,10 @@ subprojects {
             }
 
             project.name.let { name ->
+                // Module names may contain hyphens (core-concord), which
+                // are not valid in a namespace; map them to dots.
                 namespace = if (name == "app") "com.github.kr328.clash"
-                else "com.github.kr328.clash.$name"
+                else "com.github.kr328.clash.${name.replace('-', '.')}"
             }
 
             minSdk = 21

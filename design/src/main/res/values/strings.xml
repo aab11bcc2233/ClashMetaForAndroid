@@ -8,6 +8,8 @@
     <string name="tap_to_start">Tap to start</string>
     <string name="running">Running</string>
     <string name="format_traffic_forwarded">%s Forwarded</string>
+    <string name="format_lan_sharing">%s · LAN sharing on</string>
+    <string name="format_memory">Mem %1$d MiB</string>
 
     <string name="proxy">Proxy</string>
     <string name="direct_mode">Direct Mode</string>
@@ -27,6 +29,7 @@
     <string name="copied">Copied</string>
 
     <string name="recently">Recently</string>
+    <string name="never">Never</string>
 
     <string name="format_minutes">%d min</string>
     <string name="format_elements">%d elements</string>
@@ -373,4 +376,20 @@
     <string name="shortcut_start_long">Start Clash service</string>
     <string name="shortcut_stop_short">Stop Clash</string>
     <string name="shortcut_stop_long">Stop Clash service</string>
+
+    <string name="vpn_recovery_channel">VPN recovery</string>
+    <string name="vpn_recovered_title">VPN restored automatically</string>
+    <string name="vpn_recovered_text">Stopped at %1$s (%2$s), now running again</string>
+    <string name="vpn_recovery_paused_title">VPN auto-recovery paused</string>
+    <string name="vpn_recovery_paused_text">The VPN stopped repeatedly; auto-recovery is paused for 30 minutes. Tap to start it manually.</string>
+    <string name="vpn_recovery_tap_title">VPN stopped</string>
+    <string name="vpn_recovery_tap_text">Tap to restart the VPN (%1$s)</string>
+    <string name="vpn_stop_reason_low_memory">system low-memory kill</string>
+    <string name="vpn_stop_reason_crash">crash</string>
+    <string name="vpn_stop_reason_native_crash">native crash</string>
+    <string name="vpn_stop_reason_anr">not responding</string>
+    <string name="vpn_stop_reason_user">stopped by user</string>
+    <string name="vpn_stop_reason_updated">app updated</string>
+    <string name="vpn_stop_reason_system">stopped by system</string>
+    <string name="vpn_stop_reason_unknown">unknown reason</string>
 </resources>

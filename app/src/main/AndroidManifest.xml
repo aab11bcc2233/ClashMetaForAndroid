@@ -217,6 +217,20 @@
             </intent-filter>
         </receiver>
 
+        <!-- WorkManager is initialized manually in the main process
+             only (VpnRecovery); the default initializer would also
+             run in :background and open its database there. -->
+        <provider
+            android:name="androidx.startup.InitializationProvider"
+            android:authorities="${applicationId}.androidx-startup"
+            android:exported="false"
+            tools:node="merge">
+            <meta-data
+                android:name="androidx.work.WorkManagerInitializer"
+                android:value="androidx.startup"
+                tools:node="remove" />
+        </provider>
+
         <receiver android:name=".DialerReceiver"
             android:exported="true">
             <intent-filter>

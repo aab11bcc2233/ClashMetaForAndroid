@@ -19,6 +19,7 @@ multiprocess = "1.0.0"
 quickie = "1.11.0"
 zxing = "3.5.3"
 androidx-activity-ktx = "1.9.0"
+work = "2.9.0"
 
 [libraries]
 build-android = { module = "com.android.tools.build:gradle", version.ref = "agp" }
@@ -45,5 +46,6 @@ rikkax-multiprocess = { module = "dev.rikka.rikkax.preference:multiprocess", ver
 quickie-bundled = { group = "io.github.g00fy2.quickie", name = "quickie-bundled", version.ref = "quickie" }
 zxing-core = { module = "com.google.zxing:core", version.ref = "zxing" }
 androidx-activity-ktx = { group = "androidx.activity", name = "activity-ktx", version.ref = "androidx-activity-ktx" }
+androidx-work = { module = "androidx.work:work-runtime", version.ref = "work" }
 
 [plugins]

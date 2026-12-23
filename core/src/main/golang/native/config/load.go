@@ -75,6 +75,8 @@ func Load(path string) error {
 		return err
 	}
 
+	RecordUiConfiguration(rawCfg)
+
 	// like hub.Parse()
 	hub.ApplyConfig(cfg)
 
@@ -86,6 +88,8 @@ func Load(path string) error {
 }
 
 func LoadDefault() {
+	ResetUiConfiguration()
+
 	cfg, err := config.Parse([]byte{})
 	if err != nil {
 		panic(err.Error())

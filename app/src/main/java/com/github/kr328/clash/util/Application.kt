@@ -68,7 +68,9 @@ fun Context.verifyApk(): Boolean {
         val info = applicationInfo
         val sources = info.splitSourceDirs ?: arrayOf(info.sourceDir) ?: return false
 
-        val regexNativeLibrary = Regex("lib/(\\S+)/libclash.so")
+        // Concord builds ship libconcord.so instead of the mihomo
+        // libclash.so; either kernel library proves the APK is whole.
+        val regexNativeLibrary = Regex("lib/(\\S+)/lib(?:clash|concord).so")
         val availableAbi = Build.SUPPORTED_ABIS.toSet()
         val apkAbi = sources
             .asSequence()

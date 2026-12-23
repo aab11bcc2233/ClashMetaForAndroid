@@ -10,8 +10,10 @@ class RestartReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         when (intent.action) {
             Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED -> {
-                if (StatusProvider.shouldStartClashOnBoot)
-                    context.startClashService()
+                // vpnIntended survives kills/runtime failures that
+                // clear the boot flag via onDestroy.
+                if (StatusProvider.shouldStartClashOnBoot || StatusProvider.vpnIntended)
+                    context.startClashService(manual = false)
             }
         }
     }

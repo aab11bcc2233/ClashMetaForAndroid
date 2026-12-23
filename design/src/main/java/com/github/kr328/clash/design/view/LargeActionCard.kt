@@ -3,6 +3,7 @@ package com.github.kr328.clash.design.view
 import android.content.Context
 import android.graphics.drawable.Drawable
 import android.util.AttributeSet
+import android.view.View
 import androidx.annotation.AttrRes
 import com.github.kr328.clash.design.R
 import com.github.kr328.clash.design.databinding.ComponentLargeActionLabelBinding
@@ -29,6 +30,33 @@ class LargeActionCard @JvmOverloads constructor(
             binding.subtextView.text = value
         }
 
+    // Optional third line under subtext; hidden while empty. Clicks on it
+    // are consumed here and do not reach the card's own click listener.
+    var detail: CharSequence?
+        get() = binding.detailView.text
+        set(value) {
+            binding.detailView.text = value
+            binding.detailView.visibility =
+                if (value.isNullOrEmpty()) View.GONE else View.VISIBLE
+        }
+
+    // Optional fourth line under detail; hidden while empty. Not
+    // clickable — taps fall through to the card.
+    var extra: CharSequence?
+        get() = binding.extraView.text
+        set(value) {
+            binding.extraView.text = value
+            binding.extraView.visibility =
+                if (value.isNullOrEmpty()) View.GONE else View.VISIBLE
+        }
+
+    fun setOnDetailClickListener(listener: (() -> Unit)?) {
+        binding.detailView.setOnClickListener(
+            if (listener == null) null else View.OnClickListener { listener() }
+        )
+        binding.detailView.isClickable = listener != null
+    }
+
     var icon: Drawable?
         get() = binding.iconView.background
         set(value) {
@@ -52,6 +80,8 @@ class LargeActionCard @JvmOverloads constructor(
                 icon = getDrawable(R.styleable.LargeActionCard_icon)
                 text = getString(R.styleable.LargeActionCard_text)
                 subtext = getString(R.styleable.LargeActionCard_subtext)
+                detail = getString(R.styleable.LargeActionCard_detail)
+                extra = getString(R.styleable.LargeActionCard_extra)
             } finally {
                 recycle()
             }

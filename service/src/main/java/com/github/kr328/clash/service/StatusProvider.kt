@@ -18,6 +18,9 @@ class StatusProvider : ContentProvider() {
                 else
                     null
             }
+            METHOD_SERVICE_RUNNING -> Bundle().apply {
+                putBoolean("running", serviceRunning)
+            }
             else -> super.call(method, arg, extras)
         }
     }
@@ -59,8 +62,29 @@ class StatusProvider : ContentProvider() {
 
     companion object {
         const val METHOD_CURRENT_PROFILE = "currentProfile"
+        const val METHOD_SERVICE_RUNNING = "serviceRunning"
 
         private const val CLASH_SERVICE_RUNNING_FILE = "service_running.lock"
+        private const val VPN_INTENDED_FILE = "vpn_intended.lock"
+
+        /**
+         * Persisted user intent: the VPN should be running. Set when
+         * the service is started, cleared only by an explicit stop
+         * (app UI/tile/external stop, or system onRevoke). Unlike
+         * [shouldStartClashOnBoot] it is NOT cleared by onDestroy, so
+         * a LOW_MEMORY kill or a runtime failure leaves it set and
+         * the recovery watchdog (app module) knows to restart.
+         */
+        var vpnIntended: Boolean
+            get() = Global.application.filesDir.resolve(VPN_INTENDED_FILE).exists()
+            set(value) {
+                Global.application.filesDir.resolve(VPN_INTENDED_FILE).apply {
+                    if (value)
+                        createNewFile()
+                    else
+                        delete()
+                }
+            }
 
         var serviceRunning: Boolean = false
             set(value) {

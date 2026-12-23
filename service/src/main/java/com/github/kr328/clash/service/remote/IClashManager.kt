@@ -8,6 +8,9 @@ import com.github.kr328.kaidl.BinderInterface
 interface IClashManager {
     fun queryTunnelState(): TunnelState
     fun queryTrafficTotal(): Long
+    /** PSS (KiB) of the :background process hosting the kernel,
+     *  shell-read there — kernel-agnostic. -1 when unreadable. */
+    fun queryMemoryPssKb(): Long
     fun queryProxyGroupNames(excludeNotSelectable: Boolean): List<String>
     fun queryProxyGroup(name: String, proxySort: ProxySort): ProxyGroup
     fun queryConfiguration(): UiConfiguration

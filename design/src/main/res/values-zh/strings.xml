@@ -38,6 +38,8 @@
     <string name="format_minutes">%d 分钟</string>
     <string name="format_profile_activated">%s 已激活</string>
     <string name="format_traffic_forwarded">%s 已转发</string>
+    <string name="format_lan_sharing">%s · 局域网共享已开启</string>
+    <string name="format_memory">内存 %1$d MiB</string>
     <string name="global_mode">全局模式</string>
     <string name="hide_app_icon_title">隐藏应用图标</string>
     <string name="hide_app_icon_desc">可以在拨号盘输入 *#*#252746382#*#* 打开应用</string>
@@ -63,6 +65,7 @@
     <string name="properties">参数</string>
     <string name="proxy">代理</string>
     <string name="recently">近期</string>
+    <string name="never">从未更新</string>
     <string name="route_system_traffic">自动路由系统流量</string>
     <string name="routing_via_vpn_service">通过 VpnService 自动路由所有系统流量</string>
     <string name="rule_mode">规则模式</string>
@@ -282,4 +285,20 @@
     <string name="shortcut_start_long">启动 Clash 服务</string>
     <string name="shortcut_stop_short">停止 Clash</string>
     <string name="shortcut_stop_long">停止 Clash 服务</string>
+
+    <string name="vpn_recovery_channel">VPN 自动恢复</string>
+    <string name="vpn_recovered_title">VPN 已自动恢复</string>
+    <string name="vpn_recovered_text">%1$s 停止（%2$s），现已重新运行</string>
+    <string name="vpn_recovery_paused_title">VPN 自动恢复已暂停</string>
+    <string name="vpn_recovery_paused_text">VPN 反复停止，自动恢复暂停 30 分钟。点按可手动启动。</string>
+    <string name="vpn_recovery_tap_title">VPN 已停止</string>
+    <string name="vpn_recovery_tap_text">点按重新启动 VPN（%1$s）</string>
+    <string name="vpn_stop_reason_low_memory">系统低内存回收</string>
+    <string name="vpn_stop_reason_crash">崩溃</string>
+    <string name="vpn_stop_reason_native_crash">native 崩溃</string>
+    <string name="vpn_stop_reason_anr">无响应</string>
+    <string name="vpn_stop_reason_user">用户停止</string>
+    <string name="vpn_stop_reason_updated">应用更新</string>
+    <string name="vpn_stop_reason_system">系统停止</string>
+    <string name="vpn_stop_reason_unknown">原因未知</string>
 </resources>
