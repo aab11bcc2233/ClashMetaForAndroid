@@ -24,6 +24,15 @@ android {
     // Root script derives namespace from the module name, which contains
     // a hyphen here; pin a valid one.
     namespace = "com.github.kr328.clash.core.concord"
+    // No layouts/bindings here; dataBinding would generate a
+    // DataBinderMapperImpl that app collects at compile time, crashing
+    // non-concord builds where this module is compileOnly. Root script
+    // also excludes this module; keep both in sync.
+    buildFeatures {
+        dataBinding {
+            isEnabled = false
+        }
+    }
     defaultConfig {
         // arm64 only for now (the test device); other ABIs get no
         // libconcord.so and the concord build would fail to load there.
@@ -177,7 +186,13 @@ val concordDir = providers.gradleProperty("concordDir")
     .map { File(it) }
     .orElse(rootProject.layout.projectDirectory.dir("concord").asFile)
 
+val proxyCore = providers.gradleProperty("proxyCore").orElse("mihomo").get()
+
 val cargoConcord = tasks.register<CargoConcord>("cargoConcord") {
+    // Only the concord build may run this: in mihomo/meow builds the
+    // module is compileOnly for type-checking, and there is no Concord
+    // checkout to build from.
+    onlyIf { proxyCore == "concord" }
     // Concord sources live outside this module's inputs; always rebuild
     // rather than risk shipping a stale .so. Cargo itself is incremental.
     outputs.upToDateWhen { false }
@@ -190,10 +205,12 @@ val cargoConcord = tasks.register<CargoConcord>("cargoConcord") {
     outputDirectory.set(layout.buildDirectory.dir("cargo/jniLibs"))
 }
 
-androidComponents {
-    onVariants { variant ->
-        variant.sources.jniLibs?.addGeneratedSourceDirectory(
-            cargoConcord, CargoConcord::outputDirectory
-        )
+if (proxyCore == "concord") {
+    androidComponents {
+        onVariants { variant ->
+            variant.sources.jniLibs?.addGeneratedSourceDirectory(
+                cargoConcord, CargoConcord::outputDirectory
+            )
+        }
     }
 }

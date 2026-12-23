@@ -29,6 +29,18 @@ subprojects {
 
     val isApp = name == "app"
 
+    // -PABI_FILTERS=arm64-v8a restricts native builds and APK splits to
+    // the listed ABIs (comma-separated). Default: all four. Previously
+    // the property was passed by CI but read nowhere, so every build
+    // packaged splits for all ABIs regardless.
+    val allAbis = listOf("arm64-v8a", "armeabi-v7a", "x86", "x86_64")
+    val selectedAbis = (findProperty("ABI_FILTERS") as String?)
+        ?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }
+        ?.takeIf { it.isNotEmpty() } ?: allAbis
+    require(selectedAbis.all { it in allAbis }) {
+        "ABI_FILTERS must be a comma-separated subset of $allAbis, got $selectedAbis"
+    }
+
     apply(plugin = if (isApp) "com.android.application" else "com.android.library")
 
     fun queryConfigProperty(key: String): Any? {
@@ -67,12 +79,12 @@ subprojects {
             resValue("integer", "release_code", "$versionCode")
 
             ndk {
-                abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86", "x86_64")
+                abiFilters += selectedAbis
             }
 
             externalNativeBuild {
                 cmake {
-                    abiFilters("arm64-v8a", "armeabi-v7a", "x86", "x86_64")
+                    abiFilters(*selectedAbis.toTypedArray())
                 }
             }
 
@@ -178,7 +190,13 @@ subprojects {
 
         buildFeatures.apply {
             dataBinding {
-                isEnabled = name != "hideapi"
+                // core-concord/core-meow have no layouts and are
+                // compileOnly in non-matching proxyCore builds; with
+                // dataBinding on, app's DataBinderMapperImpl collects
+                // their generated mapper at compile time and crashes
+                // at startup (NoClassDefFoundError) when the module is
+                // not packaged.
+                isEnabled = name !in listOf("hideapi", "core-concord", "core-meow")
             }
         }
 
@@ -187,10 +205,12 @@ subprojects {
 
             splits {
                 abi {
-                    isEnable = true
-                    isUniversalApk = true
+                    // Single-ABI builds produce one plain APK instead of
+                    // a split + universal pair with identical contents.
+                    isEnable = selectedAbis.size > 1
+                    isUniversalApk = selectedAbis.size > 1
                     reset()
-                    include("arm64-v8a", "armeabi-v7a", "x86", "x86_64")
+                    include(*selectedAbis.toTypedArray())
                 }
             }
         }
