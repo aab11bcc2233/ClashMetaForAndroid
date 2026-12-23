@@ -496,9 +496,15 @@ class ConcordCore(private val home: File, private val sdkInt: Int) : ProxyCore {
     }
 
     override fun suspendCore(suspended: Boolean) {
-        DiagLog.log("concord", "suspendCore suspended=$suspended")
-        callBlocking(if (suspended) "engine.stop" else "engine.start")
-        if (!suspended) logFaults("engine.start (suspend resume)")
+        // No-op, matching upstream CMFA: the Go bridge's suspend() is
+        // deliberately empty, with a warning that stopping the core on
+        // screen-off breaks new incoming connections while locked.
+        // Mapping this to engine.stop/start (the previous behaviour)
+        // killed the mixed listener on every screen-off, so LAN sharing
+        // died whenever the phone locked and only recovered on unlock
+        // or VPN restart. Concord has no finer-grained suspend RPC
+        // (schema: engine.start/engine.stop only), so parity is no-op.
+        DiagLog.log("concord", "suspendCore suspended=$suspended (no-op, upstream parity)")
     }
 
     override fun forceGc() { callBlocking("core.releaseMemory") }
