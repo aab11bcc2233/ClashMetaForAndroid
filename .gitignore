@@ -34,6 +34,8 @@ app/src/main/assets
 signing.properties
 *.keystore
 *.jks
+# Fixed public debug keystore is tracked base64-encoded
+# (keystore/debug.keystore.b64); the decoded file stays ignored.
 
 # clion cmake build
 cmake-build-*
@@ -67,3 +69,7 @@ google-services.json
 
 # Concord core checkout (pinned clone, see core-concord/build.gradle.kts)
 /concord/
+
+# Rust build outputs (core-concord / core-meow glue)
+/core-concord/jni/target/
+/core-meow/jni/target/
