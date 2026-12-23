@@ -1,0 +1,71 @@
+# Build CMFA (fork) with the meow-rs core (core-meow), arm64 only.
+# Clean public version: no custom package name, no signing secrets,
+# no Telegram. APK is uploaded as a workflow artifact.
+# meow-* crates are pinned by rev in core-meow/jni/Cargo.toml to
+# aab11bcc2233/meow-rs f758ced (fake-ip-filter-mode: rule).
+name: Build CMFA Meow APK (arm64)
+
+on:
+  workflow_dispatch:
+
+env:
+  TZ: Asia/Shanghai
+  CARGO_BUILD_JOBS: "2"
+
+jobs:
+  build:
+    # ubuntu-24.04, not ubuntu-latest: ubuntu-26.04 ships libclang 22,
+    # and the bindgen 0.69 that madeye/lwip's build script uses reads
+    # its records with no fields. Same pin as meow-android's apk.yml.
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          submodules: recursive
+          fetch-depth: 1
+
+      # BoringSSL + fat LTO link step can OOM (exit 143) without swap.
+      - name: Add swap
+        run: |
+          sudo fallocate -l 8G /swapfile-meow
+          sudo chmod 600 /swapfile-meow
+          sudo mkswap /swapfile-meow
+          sudo swapon /swapfile-meow
+
+      - name: Setup Java
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v5
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.100.0
+          targets: aarch64-linux-android
+
+      - name: Cache Rust
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            core-meow/jni
+          key: ubuntu-24.04-libclang
+
+      - name: Build arm64-v8a APK
+        run: |
+          ./gradlew --no-daemon --build-cache \
+            app:assembleAlphaRelease \
+            -PproxyCore=meow \
+            -PABI_FILTERS=arm64-v8a
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: cmfa-meow-arm64-apk
+          path: app/build/outputs/apk/alpha/release/*.apk
+          if-no-files-found: error
