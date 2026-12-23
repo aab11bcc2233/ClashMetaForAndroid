@@ -39,6 +39,7 @@
     <string name="format_profile_activated">%s 已激活</string>
     <string name="format_traffic_forwarded">%s 已转发</string>
     <string name="format_lan_sharing">%s · 局域网共享已开启</string>
+    <string name="format_lan_sharing_fault">%s · 局域网共享启动失败：%s</string>
     <string name="format_memory">内存 %1$d MiB</string>
     <string name="global_mode">全局模式</string>
     <string name="hide_app_icon_title">隐藏应用图标</string>

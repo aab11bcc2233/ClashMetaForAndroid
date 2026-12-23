@@ -96,6 +96,9 @@ class ConcordCore(private val home: File, private val sdkInt: Int) : ProxyCore {
                             session = 0
                             trafficWatch = null
                             logWatch = null
+                            engineStateWatch = null
+                            serviceFaults = emptyList()
+                            listenerFault = null
                         }
                     }
                 }
@@ -133,6 +136,7 @@ class ConcordCore(private val home: File, private val sdkInt: Int) : ProxyCore {
                 throw e
             }
             session = opened
+            startEngineStateWatch()
             DiagLog.log("concord", "session established id=$opened version=$serverVersion")
             DiagLog.memorySnapshot("session established")
         }
@@ -156,6 +160,70 @@ class ConcordCore(private val home: File, private val sdkInt: Int) : ProxyCore {
                 o["totalUp"]?.jsonPrimitive?.longOrNull ?: 0,
                 o["totalDown"]?.jsonPrimitive?.longOrNull ?: 0,
             )
+        }
+    }
+
+    // engine.state faults (schema EngineStatus.faults): services the
+    // core was asked to start but could not — e.g. the mixed listener
+    // failing to bind. config.apply/patch still succeed, so without
+    // this watch a dead LAN listener is invisible: the card shows the
+    // configured port while nothing listens on it.
+    @Volatile private var engineStateWatch: ConcordRpc.WatchHandle? = null
+    @Volatile private var serviceFaults: List<String> = emptyList()
+    @Volatile private var listenerFault: String? = null
+
+    private fun startEngineStateWatch() {
+        if (engineStateWatch != null) return
+        scope.launch {
+            runCatching {
+                engineStateWatch = rpc.watch("engine.state") { event ->
+                    onEngineStatus(event)
+                }
+            }.onFailure {
+                DiagLog.log("concord", "listener: engine.state watch failed", it)
+            }
+        }
+    }
+
+    private fun onEngineStatus(event: JsonElement) {
+        val faults = event.jsonObject["faults"]?.jsonArray.orEmpty().map { element ->
+            val o = element.jsonObject
+            val service = o["service"]?.jsonPrimitive?.contentOrNull ?: "?"
+            val name = o["name"]?.jsonPrimitive?.contentOrNull
+            val address = o["address"]?.jsonPrimitive?.contentOrNull
+            val reason = o["reason"]?.jsonPrimitive?.contentOrNull ?: "other"
+            val message = o["message"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            Triple(service, reason, listOfNotNull(
+                service, name, address, reason, message.ifEmpty { null },
+            ).joinToString(" "))
+        }
+        val formatted = faults.map { it.third }
+        val previous = serviceFaults
+        serviceFaults = formatted
+        listenerFault = faults.firstOrNull {
+            it.first in setOf("mixed", "socks", "http", "listener")
+        }?.let { "${it.second}: ${it.third}" }
+        (formatted - previous.toSet()).forEach { fault ->
+            DiagLog.log("concord", "listener: fault $fault")
+            CoreEvents.reportNotice("listener:$fault", "监听启动失败：$fault")
+        }
+        (previous - formatted.toSet()).forEach { fault ->
+            DiagLog.log("concord", "listener: fault cleared $fault")
+        }
+    }
+
+    /**
+     * Snapshot of current faults into the diag log after a lifecycle
+     * step. Delayed: faults arrive on the engine.state stream, which
+     * may lag the apply/patch/start call that produced them.
+     */
+    private fun logFaults(step: String) {
+        scope.launch {
+            delay(1_000)
+            val faults = serviceFaults
+            DiagLog.log("concord",
+                "listener: faults after $step: " +
+                    if (faults.isEmpty()) "none" else faults.joinToString("; "))
         }
     }
 
@@ -213,6 +281,7 @@ class ConcordCore(private val home: File, private val sdkInt: Int) : ProxyCore {
             // Start traffic stream once a profile is in force.
             startTrafficWatch()
             applyOverrides()
+            logFaults("profile applied")
             Unit
         }.asCompletable()
     }
@@ -429,6 +498,7 @@ class ConcordCore(private val home: File, private val sdkInt: Int) : ProxyCore {
     override fun suspendCore(suspended: Boolean) {
         DiagLog.log("concord", "suspendCore suspended=$suspended")
         callBlocking(if (suspended) "engine.stop" else "engine.start")
+        if (!suspended) logFaults("engine.start (suspend resume)")
     }
 
     override fun forceGc() { callBlocking("core.releaseMemory") }
@@ -681,7 +751,12 @@ class ConcordCore(private val home: File, private val sdkInt: Int) : ProxyCore {
         val patch = overridePatch(merged)
         if (patch.isEmpty()) return
         runCatching { rpc.call("config.patch", patch) }
-            .onFailure { unsupported("override apply") }
+            .onFailure {
+                DiagLog.log("concord", "listener: config.patch failed", it)
+                logFaults("config.patch failure")
+                unsupported("override apply")
+            }
+            .onSuccess { logFaults("config.patch") }
         if (hasUnpatchableOverride(merged)) unsupported("override (dns/sniffer/hosts)")
     }
 
@@ -750,6 +825,7 @@ class ConcordCore(private val home: File, private val sdkInt: Int) : ProxyCore {
             allowLan = general["allowLan"]?.jsonPrimitive?.booleanOrNull ?: false,
             hasAuthentication =
                 (general["authentication"] as? JsonArray)?.isNotEmpty() == true,
+            listenerFault = listenerFault,
         )
     }
 

@@ -22,6 +22,11 @@ class UiConfiguration(
 
     @SerialName("has-authentication")
     var hasAuthentication: Boolean = false,
+
+    // Non-null when the mixed listener failed to start (Concord
+    // engine.state faults); the LAN card must not claim sharing is on.
+    @SerialName("listener-fault")
+    var listenerFault: String? = null,
 ) : Parcelable {
     override fun writeToParcel(parcel: Parcel, flags: Int) {
         Parcelizer.encodeToParcel(serializer(), parcel, this)

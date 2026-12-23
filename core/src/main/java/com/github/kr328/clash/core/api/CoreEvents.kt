@@ -15,6 +15,10 @@ object CoreEvents {
     @Volatile
     var handler: ((core: String, feature: String) -> Unit)? = null
 
+    /** Raw user-visible notice (e.g. a listener that failed to bind). */
+    @Volatile
+    var noticeHandler: ((message: String) -> Unit)? = null
+
     private const val THROTTLE_MS = 30_000L
     private val lastShown = ConcurrentHashMap<String, Long>()
 
@@ -26,6 +30,17 @@ object CoreEvents {
         lastShown[key] = now
         try {
             handler?.invoke(core, feature)
+        } catch (_: Throwable) {
+            // A broken notice handler must never take the core down.
+        }
+    }
+
+    fun reportNotice(key: String, message: String) {
+        val now = System.currentTimeMillis()
+        if (now - (lastShown[key] ?: 0L) < THROTTLE_MS) return
+        lastShown[key] = now
+        try {
+            noticeHandler?.invoke(message)
         } catch (_: Throwable) {
             // A broken notice handler must never take the core down.
         }

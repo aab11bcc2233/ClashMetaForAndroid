@@ -90,6 +90,11 @@ class MainApplication : Application() {
                 ).show()
             }
         }
+        CoreEvents.noticeHandler = { message ->
+            mainHandler.post {
+                Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+            }
+        }
     }
 
     private fun extractGeoFiles() {

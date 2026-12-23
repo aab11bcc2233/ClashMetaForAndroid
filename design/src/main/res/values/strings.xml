@@ -9,6 +9,7 @@
     <string name="running">Running</string>
     <string name="format_traffic_forwarded">%s Forwarded</string>
     <string name="format_lan_sharing">%s · LAN sharing on</string>
+    <string name="format_lan_sharing_fault">%s · LAN sharing failed: %s</string>
     <string name="format_memory">Mem %1$d MiB</string>
 
     <string name="proxy">Proxy</string>

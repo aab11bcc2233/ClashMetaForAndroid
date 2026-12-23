@@ -162,8 +162,12 @@ class MainActivity : BaseActivity<MainDesign>() {
         if (configuration.allowLan && port != null) {
             val address = "$ip:$port"
             val lock = if (configuration.hasAuthentication) " \uD83D\uDD12" else ""
+            val fault = configuration.listenerFault
             setLanInfo(
-                getString(DesignR.string.format_lan_sharing, address) + lock,
+                if (fault != null)
+                    getString(DesignR.string.format_lan_sharing_fault, address, fault) + lock
+                else
+                    getString(DesignR.string.format_lan_sharing, address) + lock,
                 address,
             )
         } else {
