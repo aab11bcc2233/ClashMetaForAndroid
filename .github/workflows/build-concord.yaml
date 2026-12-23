@@ -1,0 +1,82 @@
+name: Build Concord
+on:
+  workflow_dispatch:
+
+env:
+  # Pinned Concord core. Bump together with the schema diff check in
+  # core-concord/build.gradle.kts; keep in step with concord's
+  # rust-toolchain.toml at that commit.
+  CONCORD_COMMIT: fcd534e14290150415c52bff02509ad330499105
+  CARGO_BUILD_JOBS: "2"
+
+jobs:
+  BuildConcord:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v6
+
+      - name: Checkout submodules
+        run: git submodule update --init --recursive --force
+
+      - name: Checkout Concord core (pinned)
+        run: |
+          git clone https://github.com/concord-net/concord.git concord
+          git -C concord checkout $CONCORD_COMMIT
+
+      # Concord is fat LTO + codegen-units=1; without swap the link step
+      # gets OOM-killed (exit 143) on ubuntu-latest (BuildFFW experience).
+      - name: Add swap
+        run: |
+          sudo fallocate -l 8G /swapfile-concord
+          sudo chmod 600 /swapfile-concord
+          sudo mkswap /swapfile-concord
+          sudo swapon /swapfile-concord
+
+      - name: Setup Java
+        uses: actions/setup-java@v5
+        with:
+          distribution: "temurin"
+          java-version: 21
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v5
+
+      # Concord's tsnet library is Go and its build script accepts only
+      # the exact toolchain pinned in its go.mod (go1.27.3 at the pinned
+      # commit, GOTOOLCHAIN=local) — the patched MetaCubeX 1.26 below
+      # would be refused. Install an official 1.27.3 first, remember its
+      # path in CONCORD_GO (core-concord's cargo task passes it as GO).
+      # No patched MetaCubeX Go anymore: concord builds no longer compile
+      # the mihomo lib at all (see DESIGN.md 体积一节).
+      - name: Setup Go (Concord tsnet, official)
+        uses: actions/setup-go@4a3601121dd01d1626a1e23e37211e3254c1c06c
+        with:
+          go-version: '1.27.3'
+
+      - name: Remember Concord Go path
+        run: echo "CONCORD_GO=$(which go)" >> "$GITHUB_ENV"
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.100.0
+          targets: aarch64-linux-android
+
+      - name: Cache Rust
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            concord
+            core-concord/jni
+
+      - name: Build (Concord core, arm64)
+        run: ./gradlew --no-daemon -PproxyCore=concord app:assembleAlphaRelease
+
+      - name: Upload Artifact (arm64-v8a)
+        uses: actions/upload-artifact@v7
+        if: ${{ success() }}
+        with:
+          name: CMFA Concord APK (arm64-v8a)
+          path: |
+            app/build/outputs/apk/alpha/release/*-arm64-v8a-*.apk
