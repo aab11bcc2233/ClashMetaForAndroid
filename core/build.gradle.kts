@@ -86,7 +86,13 @@ afterEvaluate {
     }
 }
 
+// Honour -PABI_FILTERS (see root build.gradle.kts) so single-ABI
+// mihomo builds don't wire golang/CMake tasks for unselected ABIs.
+val selectedAbis = (findProperty("ABI_FILTERS") as String?)
+    ?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }
+    ?.takeIf { it.isNotEmpty() }
 val abis = listOf("arm64-v8a" to "Arm64V8a", "armeabi-v7a" to "ArmeabiV7a", "x86" to "X86", "x86_64" to "X8664")
+    .filter { selectedAbis == null || it.first in selectedAbis }
 
 if (buildMihomoNative) androidComponents.onVariants { variant ->
     val cmakeName = if (variant.buildType == "debug") "Debug" else "RelWithDebInfo"
