@@ -24,6 +24,15 @@ android {
     // Root script derives namespace from the module name, which contains
     // a hyphen here; pin a valid one.
     namespace = "com.github.kr328.clash.core.concord"
+    // No layouts/bindings here; dataBinding would generate a
+    // DataBinderMapperImpl that app collects at compile time, crashing
+    // non-concord builds where this module is compileOnly. Root script
+    // also excludes this module; keep both in sync.
+    buildFeatures {
+        dataBinding {
+            isEnabled = false
+        }
+    }
     defaultConfig {
         // arm64 only for now (the test device); other ABIs get no
         // libconcord.so and the concord build would fail to load there.

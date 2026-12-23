@@ -18,6 +18,15 @@ plugins {
 
 android {
     namespace = "com.github.kr328.clash.core.meow"
+    // No layouts/bindings here; dataBinding would generate a
+    // DataBinderMapperImpl that app collects at compile time, crashing
+    // non-meow builds where this module is compileOnly. Root script
+    // also excludes this module; keep both in sync.
+    buildFeatures {
+        dataBinding {
+            isEnabled = false
+        }
+    }
     defaultConfig {
         ndk {
             abiFilters.clear()

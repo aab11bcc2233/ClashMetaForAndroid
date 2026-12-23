@@ -178,7 +178,13 @@ subprojects {
 
         buildFeatures.apply {
             dataBinding {
-                isEnabled = name != "hideapi"
+                // core-concord/core-meow have no layouts and are
+                // compileOnly in non-matching proxyCore builds; with
+                // dataBinding on, app's DataBinderMapperImpl collects
+                // their generated mapper at compile time and crashes
+                // at startup (NoClassDefFoundError) when the module is
+                // not packaged.
+                isEnabled = name !in listOf("hideapi", "core-concord", "core-meow")
             }
         }
 
