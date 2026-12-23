@@ -1,7 +1,5 @@
 name: Build Debug
 on:
-  pull_request:
-    types: [opened, reopened, synchronize]
   workflow_dispatch:
 
 jobs:
