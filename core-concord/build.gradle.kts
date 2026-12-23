@@ -177,7 +177,13 @@ val concordDir = providers.gradleProperty("concordDir")
     .map { File(it) }
     .orElse(rootProject.layout.projectDirectory.dir("concord").asFile)
 
+val proxyCore = providers.gradleProperty("proxyCore").orElse("mihomo").get()
+
 val cargoConcord = tasks.register<CargoConcord>("cargoConcord") {
+    // Only the concord build may run this: in mihomo/meow builds the
+    // module is compileOnly for type-checking, and there is no Concord
+    // checkout to build from.
+    onlyIf { proxyCore == "concord" }
     // Concord sources live outside this module's inputs; always rebuild
     // rather than risk shipping a stale .so. Cargo itself is incremental.
     outputs.upToDateWhen { false }
@@ -190,10 +196,12 @@ val cargoConcord = tasks.register<CargoConcord>("cargoConcord") {
     outputDirectory.set(layout.buildDirectory.dir("cargo/jniLibs"))
 }
 
-androidComponents {
-    onVariants { variant ->
-        variant.sources.jniLibs?.addGeneratedSourceDirectory(
-            cargoConcord, CargoConcord::outputDirectory
-        )
+if (proxyCore == "concord") {
+    androidComponents {
+        onVariants { variant ->
+            variant.sources.jniLibs?.addGeneratedSourceDirectory(
+                cargoConcord, CargoConcord::outputDirectory
+            )
+        }
     }
 }

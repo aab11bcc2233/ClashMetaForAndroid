@@ -1,0 +1,131 @@
+[package]
+name = "meow-android-ffi"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+crate-type = ["cdylib"]
+
+[lints.rust]
+unsafe_code = "allow"  # JNI requires unsafe
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+needless_return = "allow"
+# False positive on stable: thread_local! initializer is already wrapped in
+# `const { ... }`, but clippy's pattern-matcher doesn't see through the
+# macro expansion on this version.
+missing_const_for_thread_local = "allow"
+
+[dependencies]
+# meow-rs is pinned by rev to the fork aab11bcc2233/meow-rs (upstream
+# a32fc9b, post-v0.33.1, plus a local `fake-ip-filter-mode: rule`
+# implementation upstream does not have yet). Bump the rev on every
+# meow-* line together; revert to the upstream tag once rule mode lands
+# upstream.
+#
+# Full upstream protocol set (mirrors meow-app's `full` bundle):
+# ss (+simple-obfs / v2ray-plugin, and the shadow-tls / restls / jls /
+# gost-plugin plugins, each its own feature since meow-rs v0.28.0), trojan,
+# vless (+vision, +post-quantum encryption, REALITY), vmess, snell,
+# hysteria2, anytls, ech-tls-tunnel, mux, kcptun, and meow-proxy's
+# public-suffix list for load-balance `consistent-hashing`. Features are
+# spelled out explicitly rather than relying on the crates' defaults so an
+# upstream default change can't silently drop a protocol from the app.
+#
+# TLS is BoringSSL-only upstream (meow-transport's `tls` feature, with ECH and
+# uTLS fingerprints built in; hysteria2's quiche links the same copy).
+# boring-sys vendors BoringSSL (~few MB per ABI, needs cmake + NDK C++ at
+# build time).
+meow-tunnel = { git = "https://github.com/aab11bcc2233/meow-rs.git", rev = "f758cedb9a743535c67e19434aed86b02cf6937b" }
+meow-config = { git = "https://github.com/aab11bcc2233/meow-rs.git", rev = "f758cedb9a743535c67e19434aed86b02cf6937b", features = ["ss", "trojan", "vless", "vless-vision", "vless-encryption", "vmess", "snell", "hysteria2", "anytls", "ech-tls-tunnel", "mux", "kcptun", "shadow-tls", "restls", "jls", "gost-plugin"] }
+meow-dns = { git = "https://github.com/aab11bcc2233/meow-rs.git", rev = "f758cedb9a743535c67e19434aed86b02cf6937b" }
+meow-api = { git = "https://github.com/aab11bcc2233/meow-rs.git", rev = "f758cedb9a743535c67e19434aed86b02cf6937b" }
+# Only the mixed listener, for Settings' opt-in LAN sharing switch
+# (src/lan_share.rs); the profile's own listener ports stay stripped.
+meow-listener = { git = "https://github.com/aab11bcc2233/meow-rs.git", rev = "f758cedb9a743535c67e19434aed86b02cf6937b", features = ["listener-mixed"] }
+meow-common = { git = "https://github.com/aab11bcc2233/meow-rs.git", rev = "f758cedb9a743535c67e19434aed86b02cf6937b", features = ["logbook", "traffic-ledger"] }
+meow-transport = { git = "https://github.com/aab11bcc2233/meow-rs.git", rev = "f758cedb9a743535c67e19434aed86b02cf6937b", features = ["tls", "ws", "grpc", "h2", "httpupgrade", "xhttp", "reality"] }
+meow-proxy = { git = "https://github.com/aab11bcc2233/meow-rs.git", rev = "f758cedb9a743535c67e19434aed86b02cf6937b", features = ["ss", "trojan", "vless", "vless-vision", "vless-encryption", "vmess", "snell", "hysteria2", "anytls", "ech-tls-tunnel", "mux", "kcptun", "shadow-tls", "restls", "jls", "gost-plugin", "public-suffix"] }
+
+# Explicit pin (transitive through meow-tunnel; surfaced here because
+# engine startup builds DashMap<String, Arc<ProxyProvider>> for ApiServer::new
+# with the same concrete types meow-tunnel uses internally).
+dashmap = "6"
+
+# Async runtime
+tokio = { version = "1", features = ["full"] }
+parking_lot = "0.12"
+futures = "0.3"
+
+# Logging
+tracing = { version = "0.1", features = ["log-always"] }
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+log = "0.4"
+android_logger = "0.14"
+
+# YAML / serialization
+serde = { version = "1", features = ["derive"] }
+serde_yaml = "0.9"
+serde_json = "1"
+
+# Proxy detail probes (src/probe): HTTP heads, cancellation, random payloads
+# and ids. All already in the engine's dependency graph.
+httparse = "1"
+tokio-util = "0.7"
+rand = "0.9"
+
+# Connection detail IP section (src/ip_info.rs): country / ASN lookups in
+# the bundled GeoX databases. Same version and features as the engine's.
+maxminddb = { version = "0.27", features = ["mmap"] }
+
+# Low-level
+libc = "0.2"
+anyhow = "1"
+nix = { version = "0.29", features = ["fs"] }
+
+# tun2socks
+lwip = "0.3"
+
+# Persistent DNS answer cache (single-writer KV at $HOME_DIR/doh-cache.redb;
+# filename retained for backward compatibility).
+redb = "2"
+
+# JNI bridge
+jni = "0.21"
+
+# Global allocator. mimalloc returns freed pages to the OS more aggressively
+# than the platform malloc and avoids fragmentation under the VPN service's
+# tight memory budget.
+# Use v2 to avoid the v3.3 thread initialization crash when Android reloads
+# the configuration from a worker thread (microsoft/mimalloc#1288).
+mimalloc = { version = "0.1", default-features = false, features = ["v2"] }
+
+# Patched lwip: upstream 0.3.15's `Stream::poll_next` impls
+# (TcpListenerImpl / NetStackImpl / UdpSocket) mutate shared state
+# (queue/rx/waker) WITHOUT holding LWIP_MUTEX, while the lwIP callbacks
+# (tcp_accept_cb / output / udp_recv_cb) mutate the same state under the
+# lock. On a multi-worker runtime this can race: a concurrent VecDeque realloc
+# in TcpListenerImpl::queue can corrupt Box<TcpStreamImpl> ownership and hand
+# out a stream whose mpsc Receiver is freed -> SIGSEGV (use-after-free) in
+# TcpStreamImpl::poll_read under sustained TCP-flow churn. The fork acquires
+# LWIP_MUTEX at the top of each poll_next.
+#
+# rev 5adf5e24 adds two idle-blackout fixes on top:
+#   1. NetStackImpl::poll_flush returned Poll::Pending without a waker on
+#      pbuf_alloc failure, permanently deadlocking the single task that
+#      drives both stack directions. Now drops the frame (IP is lossy).
+#   2. TcpStreamImpl::drop leaked TX-half-closed pcbs in FIN_WAIT_1/2
+#      forever (TF_RXCLOSED unset -> lwIP slowtmr never reaps them); now
+#      tcp_close()s so the 20 s FIN_WAIT_2 timeout applies.
+#
+# Matches ../meow-ios/core/rust/meow-ios-ffi. Drop this patch once the fixes
+# land in an upstream lwip release.
+[patch.crates-io]
+lwip = { git = "https://github.com/madeye/lwip", rev = "dab00c540cf0606fee14ddd99cfa6ec79d33681d" }
+
+[dev-dependencies]
+# A bare Tunnel for the LAN-sharing toggle tests.
+meow-trie = { git = "https://github.com/aab11bcc2233/meow-rs.git", rev = "f758cedb9a743535c67e19434aed86b02cf6937b" }
+async-trait = "0.1"
+smol_str = "0.3"

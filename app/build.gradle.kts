@@ -15,13 +15,13 @@ plugins {
 // dimension would multiply every module's variants (incl. the golang
 // plugin's per-flavor source sets) for a build-time-only choice.
 val proxyCore = providers.gradleProperty("proxyCore").orElse("mihomo").get()
-require(proxyCore in listOf("mihomo", "concord")) { "proxyCore must be mihomo or concord" }
+require(proxyCore in listOf("mihomo", "concord", "meow")) { "proxyCore must be mihomo, concord or meow" }
 
 android {
     defaultConfig {
         buildConfigField("String", "PROXY_CORE", "\"$proxyCore\"")
     }
-    if (proxyCore == "concord") {
+    if (proxyCore != "mihomo") {
         // Belt and braces: even if geo files from an earlier mihomo
         // build are lying in src/main/assets, keep them out of the
         // concord APK (downloadGeoFiles below also skips them).
@@ -44,6 +44,11 @@ dependencies {
         implementation(project(":core-concord"))
     } else {
         compileOnly(project(":core-concord"))
+    }
+    if (proxyCore == "meow") {
+        implementation(project(":core-meow"))
+    } else {
+        compileOnly(project(":core-meow"))
     }
 
     implementation(project(":core"))
@@ -87,7 +92,9 @@ task("downloadGeoFiles") {
         // downloads the missing file itself from geox-url and
         // recompiles. Rule-set-only profiles never touch them, and
         // BundleMRS.7z is never read. ~31.7MB raw saved.
-        proxyCore != "concord"
+        // meow builds are geo-less too (rule-set profile; adapter
+        // seeds Country.mmdb from a legacy file when present).
+        proxyCore == "mihomo"
     }
 
     doLast {

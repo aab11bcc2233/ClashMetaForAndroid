@@ -45,14 +45,23 @@ class MainApplication : Application() {
      * the app down, so it falls back to the default core and logs.
      */
     private fun installProxyCore() {
-        if (BuildConfig.PROXY_CORE != "concord") return
-        runCatching {
-            val type = Class.forName("com.github.kr328.clash.core.concord.ConcordCore")
-            val core = type.getConstructor(File::class.java, Int::class.javaPrimitiveType)
-                .newInstance(clashDir, android.os.Build.VERSION.SDK_INT) as ProxyCore
-            Clash.core = core
-            Log.d("Proxy core: concord")
-        }.onFailure { Log.e("Proxy core: concord install failed, staying on mihomo", it) }
+        when (BuildConfig.PROXY_CORE) {
+            "concord" -> runCatching {
+                val type = Class.forName("com.github.kr328.clash.core.concord.ConcordCore")
+                val core = type.getConstructor(File::class.java, Int::class.javaPrimitiveType)
+                    .newInstance(clashDir, android.os.Build.VERSION.SDK_INT) as ProxyCore
+                Clash.core = core
+                Log.d("Proxy core: concord")
+            }.onFailure { Log.e("Proxy core: concord install failed, staying on mihomo", it) }
+            "meow" -> runCatching {
+                val type = Class.forName("com.github.kr328.clash.core.meow.MeowCore")
+                val core = type.getConstructor(
+                    File::class.java, Int::class.javaPrimitiveType, Context::class.java,
+                ).newInstance(clashDir, android.os.Build.VERSION.SDK_INT, this) as ProxyCore
+                Clash.core = core
+                Log.d("Proxy core: meow")
+            }.onFailure { Log.e("Proxy core: meow install failed, staying on mihomo", it) }
+        }
     }
 
     override fun onCreate() {

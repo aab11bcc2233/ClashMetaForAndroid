@@ -18,7 +18,7 @@ val golangSource = file("src/main/golang/native")
 // nothing else references Bridge (MainActivity's version string goes
 // through ProxyCore.coreVersion). Default mihomo builds are unchanged.
 val proxyCore = providers.gradleProperty("proxyCore").orElse("mihomo").get()
-val buildMihomoNative = proxyCore != "concord"
+val buildMihomoNative = proxyCore == "mihomo"
 
 if (buildMihomoNative) golang {
     sourceSets {

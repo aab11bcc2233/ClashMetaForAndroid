@@ -67,3 +67,7 @@ google-services.json
 
 # Concord core checkout (pinned clone, see core-concord/build.gradle.kts)
 /concord/
+
+# Rust build outputs (core-concord / core-meow glue)
+/core-concord/jni/target/
+/core-meow/jni/target/
