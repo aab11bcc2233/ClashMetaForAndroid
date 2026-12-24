@@ -10,7 +10,6 @@ import com.github.kr328.clash.core.model.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.ReceiveChannel
-import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.*
 import java.io.File
 import java.net.HttpURLConnection
@@ -266,8 +265,8 @@ class ConcordCore(private val home: File, private val sdkInt: Int) : ProxyCore {
     init {
         runCatching {
             if (persistOverrideFile.isFile) {
-                val restored = overrideJson.decodeFromString<ConfigurationOverride>(
-                    persistOverrideFile.readText()
+                val restored = overrideJson.decodeFromString(
+                    ConfigurationOverride.serializer(), persistOverrideFile.readText()
                 )
                 overrides[Clash.OverrideSlot.Persist] = restored
                 DiagLog.log("concord", "override: persist slot restored from disk")
@@ -285,9 +284,9 @@ class ConcordCore(private val home: File, private val sdkInt: Int) : ProxyCore {
             } else {
                 home.mkdirs()
                 val tmp = File(home, "override-persist.json.tmp")
-                tmp.writeText(overrideJson.encodeToString(current))
+                tmp.writeText(overrideJson.encodeToString(ConfigurationOverride.serializer(), current))
                 if (!tmp.renameTo(persistOverrideFile)) {
-                    persistOverrideFile.writeText(overrideJson.encodeToString(current))
+                    persistOverrideFile.writeText(overrideJson.encodeToString(ConfigurationOverride.serializer(), current))
                     tmp.delete()
                 }
             }
