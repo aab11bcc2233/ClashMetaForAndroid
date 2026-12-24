@@ -10,6 +10,7 @@ import com.github.kr328.clash.core.model.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.ReceiveChannel
+import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.*
 import java.io.File
 import java.net.HttpURLConnection
@@ -254,8 +255,46 @@ class ConcordCore(private val home: File, private val sdkInt: Int) : ProxyCore {
         CompletableDeferred<Unit>().apply { complete(Unit) }
 
     // Override dual slots simulated shell-side; merged and pushed via
-    // config.patch (see applyOverrides).
+    // config.patch (see applyOverrides). The Persist slot is stored
+    // on disk (home/override-persist.json) so it survives process
+    // death / app update, matching the Go core's persist semantics;
+    // the Session slot stays memory-only by design.
     private val overrides = mutableMapOf<Clash.OverrideSlot, ConfigurationOverride>()
+    private val persistOverrideFile = File(home, "override-persist.json")
+    private val overrideJson = Json { ignoreUnknownKeys = true }
+
+    init {
+        runCatching {
+            if (persistOverrideFile.isFile) {
+                val restored = overrideJson.decodeFromString<ConfigurationOverride>(
+                    persistOverrideFile.readText()
+                )
+                overrides[Clash.OverrideSlot.Persist] = restored
+                DiagLog.log("concord", "override: persist slot restored from disk")
+            }
+        }.onFailure {
+            DiagLog.log("concord", "override: persist slot restore failed", it)
+        }
+    }
+
+    private fun savePersistOverride() {
+        runCatching {
+            val current = synchronized(overrides) { overrides[Clash.OverrideSlot.Persist] }
+            if (current == null) {
+                persistOverrideFile.delete()
+            } else {
+                home.mkdirs()
+                val tmp = File(home, "override-persist.json.tmp")
+                tmp.writeText(overrideJson.encodeToString(current))
+                if (!tmp.renameTo(persistOverrideFile)) {
+                    persistOverrideFile.writeText(overrideJson.encodeToString(current))
+                    tmp.delete()
+                }
+            }
+        }.onFailure {
+            DiagLog.log("concord", "override: persist slot save failed", it)
+        }
+    }
 
     // uid -> package, fed by notifyInstalledAppsChanged, for the core's
     // resolvePackage callback (PROCESS rules).
@@ -740,11 +779,13 @@ class ConcordCore(private val home: File, private val sdkInt: Int) : ProxyCore {
 
     override fun patchOverride(slot: Clash.OverrideSlot, configuration: ConfigurationOverride) {
         synchronized(overrides) { overrides[slot] = configuration }
+        if (slot == Clash.OverrideSlot.Persist) savePersistOverride()
         scope.launch { applyOverrides() }
     }
 
     override fun clearOverride(slot: Clash.OverrideSlot) {
         synchronized(overrides) { overrides.remove(slot) }
+        if (slot == Clash.OverrideSlot.Persist) savePersistOverride()
         scope.launch { applyOverrides() }
     }
 
@@ -753,7 +794,26 @@ class ConcordCore(private val home: File, private val sdkInt: Int) : ProxyCore {
             val persist = overrides[Clash.OverrideSlot.Persist]
             val sessionOverride = overrides[Clash.OverrideSlot.Session]
             mergeOverrides(persist, sessionOverride)
-        } ?: return
+        }
+        if (merged == null) {
+            // Both slots cleared (Reset): config.patch cannot unset
+            // fields, so re-apply the profile to roll patched values
+            // back to the profile's own settings.
+            val profile = lastProfile ?: return
+            val configFile = if (profile.isDirectory) File(profile, "config.yaml") else profile
+            runCatching {
+                rpc.call("config.apply", buildJsonObject {
+                    putJsonObject("source") {
+                        putJsonObject("whole") { put("path", configFile.absolutePath) }
+                    }
+                })
+                DiagLog.log("concord", "override: reset, profile re-applied for rollback")
+                logFaults("override reset")
+            }.onFailure {
+                DiagLog.log("concord", "override: reset rollback failed", it)
+            }
+            return
+        }
         val patch = overridePatch(merged)
         if (patch.isEmpty()) return
         runCatching { rpc.call("config.patch", patch) }
