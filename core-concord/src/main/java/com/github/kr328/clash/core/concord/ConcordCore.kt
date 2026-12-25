@@ -788,32 +788,43 @@ class ConcordCore(private val home: File, private val sdkInt: Int) : ProxyCore {
         scope.launch { applyOverrides() }
     }
 
+    // Keys of the last config.patch actually sent. config.patch cannot
+    // unset a field, so when a key disappears (Reset clears Persist
+    // while Session still holds e.g. mode, or a field is blanked in
+    // the UI) the profile must be re-applied first to roll that field
+    // back, then the remaining patch re-sent.
+    private var lastPatchKeys: Set<String> = emptySet()
+
+    private suspend fun reapplyProfileForRollback(): Boolean {
+        val profile = lastProfile ?: return false
+        val configFile = if (profile.isDirectory) File(profile, "config.yaml") else profile
+        return runCatching {
+            rpc.call("config.apply", buildJsonObject {
+                putJsonObject("source") {
+                    putJsonObject("whole") { put("path", configFile.absolutePath) }
+                }
+            })
+            DiagLog.log("concord", "override: profile re-applied for rollback")
+            logFaults("override rollback")
+            true
+        }.onFailure {
+            DiagLog.log("concord", "override: rollback failed", it)
+        }.getOrDefault(false)
+    }
+
     private suspend fun applyOverrides() {
         val merged = synchronized(overrides) {
             val persist = overrides[Clash.OverrideSlot.Persist]
             val sessionOverride = overrides[Clash.OverrideSlot.Session]
             mergeOverrides(persist, sessionOverride)
         }
-        if (merged == null) {
-            // Both slots cleared (Reset): config.patch cannot unset
-            // fields, so re-apply the profile to roll patched values
-            // back to the profile's own settings.
-            val profile = lastProfile ?: return
-            val configFile = if (profile.isDirectory) File(profile, "config.yaml") else profile
-            runCatching {
-                rpc.call("config.apply", buildJsonObject {
-                    putJsonObject("source") {
-                        putJsonObject("whole") { put("path", configFile.absolutePath) }
-                    }
-                })
-                DiagLog.log("concord", "override: reset, profile re-applied for rollback")
-                logFaults("override reset")
-            }.onFailure {
-                DiagLog.log("concord", "override: reset rollback failed", it)
-            }
-            return
+        val patch = if (merged == null) JsonObject(emptyMap()) else overridePatch(merged)
+        val shrank = synchronized(overrides) {
+            val removed = lastPatchKeys - patch.keys
+            lastPatchKeys = patch.keys
+            removed.isNotEmpty()
         }
-        val patch = overridePatch(merged)
+        if (shrank && !reapplyProfileForRollback()) return
         if (patch.isEmpty()) return
         runCatching { rpc.call("config.patch", patch) }
             .onFailure {
@@ -822,7 +833,7 @@ class ConcordCore(private val home: File, private val sdkInt: Int) : ProxyCore {
                 unsupported("override apply")
             }
             .onSuccess { logFaults("config.patch") }
-        if (hasUnpatchableOverride(merged)) unsupported("override (dns/sniffer/hosts)")
+        if (merged != null && hasUnpatchableOverride(merged)) unsupported("override (dns/sniffer/hosts)")
     }
 
     private fun mergeOverrides(
