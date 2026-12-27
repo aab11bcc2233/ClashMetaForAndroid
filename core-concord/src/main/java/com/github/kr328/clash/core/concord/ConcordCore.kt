@@ -369,6 +369,41 @@ class ConcordCore(private val home: File, private val sdkInt: Int) : ProxyCore {
         "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
 
     // --- mainline ---
+    /**
+     * HostSettings for config.apply. Embedded Concord ignores the
+     * profile's external-controller/secret (compatibility.md: the host
+     * sets them itself), so without this nothing ever binds the
+     * controller port. Override wins; otherwise fall back to the
+     * profile's top-level external-controller/secret lines so a plain
+     * profile works with no Override set.
+     */
+    private fun hostSettings(configFile: File): JsonObject {
+        val merged = synchronized(overrides) {
+            mergeOverrides(
+                overrides[Clash.OverrideSlot.Persist],
+                overrides[Clash.OverrideSlot.Session],
+            )
+        }
+        var controller = merged?.externalController?.takeIf { it.isNotBlank() }
+        var secret = merged?.secret
+        if (controller == null || secret == null) {
+            val lines = runCatching { configFile.readLines() }.getOrDefault(emptyList())
+            for (line in lines) {
+                val match = Regex("""^(external-controller|secret):\s*['"]?([^'"#\s]+)""")
+                    .find(line) ?: continue
+                if (match.groupValues[1] == "external-controller" && controller == null)
+                    controller = match.groupValues[2]
+                if (match.groupValues[1] == "secret" && secret == null)
+                    secret = match.groupValues[2]
+            }
+        }
+        DiagLog.log("concord", "external-controller host setting: ${controller ?: "none"}")
+        return buildJsonObject {
+            controller?.let { put("externalController", it) }
+            secret?.let { put("secret", it) }
+        }
+    }
+
     override fun load(path: File): CompletableDeferred<Unit> {
         ensureSession()
         return scope.async {
@@ -379,7 +414,10 @@ class ConcordCore(private val home: File, private val sdkInt: Int) : ProxyCore {
             val effective = mergedConfigFile(configFile)
             rpc.call("config.apply", buildJsonObject {
                 putJsonObject("source") {
-                    putJsonObject("whole") { put("path", effective.absolutePath) }
+                    putJsonObject("whole") {
+                        put("path", effective.absolutePath)
+                        put("host", hostSettings(configFile))
+                    }
                 }
             })
             lastProfile = path
@@ -869,7 +907,10 @@ class ConcordCore(private val home: File, private val sdkInt: Int) : ProxyCore {
         return runCatching {
             rpc.call("config.apply", buildJsonObject {
                 putJsonObject("source") {
-                    putJsonObject("whole") { put("path", configFile.absolutePath) }
+                    putJsonObject("whole") {
+                        put("path", mergedConfigFile(configFile).absolutePath)
+                        put("host", hostSettings(configFile))
+                    }
                 }
             })
             DiagLog.log("concord", "override: profile re-applied for rollback")
