@@ -1,12 +1,11 @@
 name: Build Concord
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['build-config.env']
 
 env:
-  # Pinned Concord core. Bump together with the schema diff check in
-  # core-concord/build.gradle.kts; keep in step with concord's
-  # rust-toolchain.toml at that commit.
-  CONCORD_COMMIT: fcd534e14290150415c52bff02509ad330499105
   CARGO_BUILD_JOBS: "2"
 
 jobs:
@@ -15,6 +14,17 @@ jobs:
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v6
+
+      # Pins live in build-config.env (single source, shared with the
+      # private BuildFFW workflow): CONCORD_COMMIT / GO_VERSION /
+      # RUST_VERSION. Bump there, not here.
+      - name: Load build pins (build-config.env)
+        id: pins
+        run: |
+          set -a; . ./build-config.env; set +a
+          echo "CONCORD_COMMIT=$CONCORD_COMMIT" >> "$GITHUB_ENV"
+          echo "go_version=$GO_VERSION" >> "$GITHUB_OUTPUT"
+          echo "rust_version=$RUST_VERSION" >> "$GITHUB_OUTPUT"
 
       - name: Checkout submodules
         run: git submodule update --init --recursive --force
@@ -43,16 +53,16 @@ jobs:
         uses: gradle/actions/setup-gradle@v5
 
       # Concord's tsnet library is Go and its build script accepts only
-      # the exact toolchain pinned in its go.mod (go1.27.3 at the pinned
-      # commit, GOTOOLCHAIN=local) — the patched MetaCubeX 1.26 below
-      # would be refused. Install an official 1.27.3 first, remember its
+      # the exact toolchain pinned in its go.mod (GOTOOLCHAIN=local) —
+      # the patched MetaCubeX 1.26 below would be refused. Install the
+      # official Go from build-config.env first, remember its
       # path in CONCORD_GO (core-concord's cargo task passes it as GO).
       # No patched MetaCubeX Go anymore: concord builds no longer compile
       # the mihomo lib at all (see DESIGN.md 体积一节).
       - name: Setup Go (Concord tsnet, official)
         uses: actions/setup-go@4a3601121dd01d1626a1e23e37211e3254c1c06c
         with:
-          go-version: '1.27.3'
+          go-version: ${{ steps.pins.outputs.go_version }}
 
       - name: Remember Concord Go path
         run: echo "CONCORD_GO=$(which go)" >> "$GITHUB_ENV"
@@ -60,7 +70,7 @@ jobs:
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@master
         with:
-          toolchain: 1.100.0
+          toolchain: ${{ steps.pins.outputs.rust_version }}
           targets: aarch64-linux-android
 
       - name: Cache Rust
