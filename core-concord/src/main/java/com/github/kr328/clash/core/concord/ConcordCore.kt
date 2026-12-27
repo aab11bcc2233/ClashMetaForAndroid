@@ -387,7 +387,7 @@ class ConcordCore(private val home: File, private val sdkInt: Int) : ProxyCore {
             )
         }
         var controller = merged?.externalController?.takeIf { it.isNotBlank() }
-        var secret = merged?.secret
+        var secret = merged?.secret?.takeIf { it.isNotBlank() }
         if (controller == null || secret == null) {
             val lines = runCatching { configFile.readLines() }.getOrDefault(emptyList())
             for (line in lines) {
@@ -1005,8 +1005,8 @@ class ConcordCore(private val home: File, private val sdkInt: Int) : ProxyCore {
         o.unifiedDelay?.let { put("unifiedDelay", it) }
         o.tcpConcurrent?.let { put("tcpConcurrent", it) }
         o.findProcessMode?.let { put("findProcessMode", it.name.lowercase()) }
-        o.externalController?.let { put("externalController", it) }
-        o.secret?.let { put("secret", it) }
+        o.externalController?.takeIf { it.isNotBlank() }?.let { put("externalController", it) }
+        o.secret?.takeIf { it.isNotBlank() }?.let { put("secret", it) }
     }
 
     private fun hasUnpatchableOverride(o: ConfigurationOverride): Boolean =
