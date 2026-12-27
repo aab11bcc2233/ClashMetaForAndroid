@@ -38,6 +38,7 @@ import java.util.Locale
  */
 class MitmModulesActivity : AppCompatActivity(), CoroutineScope by MainScope() {
     private lateinit var listLayout: LinearLayout
+    private lateinit var presetLayout: LinearLayout
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -48,6 +49,10 @@ class MitmModulesActivity : AppCompatActivity(), CoroutineScope by MainScope() {
             val pad = (16 * resources.displayMetrics.density).toInt()
             setPadding(pad, pad, pad, pad)
         }
+        presetLayout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        root.addView(presetLayout)
         root.addView(Button(this).apply {
             text = "Add module from URL"
             setOnClickListener { showAddDialog() }
@@ -78,6 +83,7 @@ class MitmModulesActivity : AppCompatActivity(), CoroutineScope by MainScope() {
     }
 
     private fun refreshList() {
+        refreshPreset()
         listLayout.removeAllViews()
         val entries = MitmModuleStore.list(clashDir)
         if (entries.isEmpty()) {
@@ -184,5 +190,43 @@ class MitmModulesActivity : AppCompatActivity(), CoroutineScope by MainScope() {
                     DiagLog.log("mitm", "kernel reload skipped (service not up)", it)
                 }
         }
+    }
+
+    /** One-tap preset: HTTPDNS拦截器 (kelee). Stored as a normal module
+     *  record matched by URL, so update/delete/enable reuse the usual
+     *  paths; deleting it just returns this section to "not added". */
+    private fun refreshPreset() {
+        presetLayout.removeAllViews()
+        val existing = MitmModuleStore.list(clashDir)
+            .firstOrNull { it.url == PRESET_HTTPDNS_URL }
+        presetLayout.addView(TextView(this).apply {
+            text = "Preset: HTTPDNS拦截器 (kelee)"
+            textSize = 16f
+        })
+        if (existing == null) {
+            presetLayout.addView(Button(this).apply {
+                text = "Add HTTPDNS拦截器"
+                setOnClickListener { addModule(PRESET_HTTPDNS_URL) }
+            })
+        } else {
+            presetLayout.addView(TextView(this).apply {
+                text = if (existing.enabled) "Added, enabled" else "Added, disabled"
+                textSize = 12f
+            })
+            presetLayout.addView(Button(this).apply {
+                text = "Delete HTTPDNS拦截器"
+                setOnClickListener {
+                    MitmModuleStore.remove(clashDir, existing.id)
+                    DiagLog.log("mitm", "preset module removed: ${existing.name}")
+                    pushToKernel()
+                    refreshList()
+                }
+            })
+        }
+    }
+
+    private companion object {
+        const val PRESET_HTTPDNS_URL =
+            "https://cdn.jsdelivr.net/gh/General74110/Scripts@master/Loon/Plugins/kelee/Block_HTTPDNS.lpx"
     }
 }
