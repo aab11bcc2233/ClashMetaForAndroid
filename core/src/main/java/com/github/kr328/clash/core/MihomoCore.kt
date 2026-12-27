@@ -2,6 +2,7 @@ package com.github.kr328.clash.core
 
 import com.github.kr328.clash.common.log.CoreMemory
 import com.github.kr328.clash.core.api.Capability
+import com.github.kr328.clash.core.api.CoreEvents
 import com.github.kr328.clash.core.api.ProxyCore
 import com.github.kr328.clash.core.bridge.*
 import com.github.kr328.clash.core.model.*
@@ -265,6 +266,12 @@ class MihomoCore : ProxyCore {
 
     override fun verityPublicKeys(vararg publicKeys: String): Boolean {
         return Bridge.nativeVerityPublicKeys(publicKeys.firstOrNull() ?: "")
+    }
+
+    override fun setMitmModules(modules: List<MitmModule>) {
+        // mihomo has no MITM module engine; safe no-op + notice.
+        if (modules.isNotEmpty())
+            CoreEvents.reportUnsupported(name, "MITM modules")
     }
 
     private fun parseAgeKeyPair(value: String): AgeKeyPair {

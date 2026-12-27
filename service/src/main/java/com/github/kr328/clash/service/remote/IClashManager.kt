@@ -26,4 +26,8 @@ interface IClashManager {
     fun clearOverride(slot: Clash.OverrideSlot)
 
     fun setLogObserver(observer: ILogObserver?)
+
+    /** Re-read the MITM module store and push it to the kernel,
+     *  reloading the active profile when one is in force. */
+    fun reloadMitmModules()
 }

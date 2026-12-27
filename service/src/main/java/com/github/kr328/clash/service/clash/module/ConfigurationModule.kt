@@ -4,6 +4,8 @@ import android.app.Service
 import com.github.kr328.clash.common.constants.Intents
 import com.github.kr328.clash.common.log.Log
 import com.github.kr328.clash.core.Clash
+import com.github.kr328.clash.core.model.MitmModuleStore
+import java.io.File
 import com.github.kr328.clash.service.StatusProvider
 import com.github.kr328.clash.service.data.ImportedDao
 import com.github.kr328.clash.service.data.SelectionDao
@@ -56,6 +58,11 @@ class ConfigurationModule(service: Service) : Module<ConfigurationModule.LoadExc
                     ?: throw NullPointerException("No profile selected")
 
                 Clash.setAgeSecretKey(active.ageSecretKey?.takeIf { it.isNotBlank() })
+
+                // MITM modules from the shared store; unsupported
+                // kernels no-op + toast inside the adapter.
+                Clash.setMitmModules(
+                    MitmModuleStore.enabledModules(File(service.filesDir, "clash")))
 
                 Clash.load(service.importedDir.resolve(active.uuid.toString())).await()
 

@@ -12,6 +12,7 @@ import com.github.kr328.clash.common.log.Log
 import com.github.kr328.clash.core.Clash
 import com.github.kr328.clash.core.api.CoreEvents
 import com.github.kr328.clash.core.api.ProxyCore
+import com.github.kr328.clash.mitm.MitmModuleUpdateWorker
 import com.github.kr328.clash.recovery.VpnRecovery
 import com.github.kr328.clash.remote.Remote
 import com.github.kr328.clash.service.util.sendServiceRecreated
@@ -69,6 +70,7 @@ class MainApplication : Application() {
             // Arm VPN auto-recovery (watchdog + periodic check) if
             // the VPN was intended to be running.
             VpnRecovery.init(this)
+            MitmModuleUpdateWorker.schedule(this)
         } else {
             sendServiceRecreated()
         }

@@ -5,6 +5,7 @@ import com.github.kr328.clash.common.log.DiagLog
 import com.github.kr328.clash.common.log.Log
 import com.github.kr328.clash.core.Clash
 import com.github.kr328.clash.core.model.*
+import java.io.File
 import com.github.kr328.clash.service.data.Selection
 import com.github.kr328.clash.service.data.SelectionDao
 import com.github.kr328.clash.service.remote.IClashManager
@@ -80,6 +81,13 @@ class ClashManager(private val context: Context) : IClashManager,
 
     override suspend fun updateProvider(type: Provider.Type, name: String) {
         return Clash.updateProvider(type, name).await()
+    }
+
+    override fun reloadMitmModules() {
+        val clashDir = File(context.filesDir, "clash")
+        val modules = MitmModuleStore.enabledModules(clashDir)
+        DiagLog.log("mitm", "reload modules: ${modules.map { it.name }}")
+        Clash.setMitmModules(modules)
     }
 
     override fun setLogObserver(observer: ILogObserver?) {

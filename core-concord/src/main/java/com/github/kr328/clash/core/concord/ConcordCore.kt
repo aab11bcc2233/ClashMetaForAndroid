@@ -301,6 +301,73 @@ class ConcordCore(private val home: File, private val sdkInt: Int) : ProxyCore {
 
     @Volatile private var lastProfile: File? = null
 
+    // Enabled MITM modules injected into the profile at load time
+    // (see mergedConfigFile). decrypt-tls stays false: modules here
+    // are rule-only (URL-REGEX/USER-AGENT over plaintext HTTP), so no
+    // CA is generated and HTTPS is untouched.
+    @Volatile private var mitmModules: List<MitmModule> = emptyList()
+
+    override fun setMitmModules(modules: List<MitmModule>) {
+        if (modules == mitmModules) return
+        mitmModules = modules
+        DiagLog.log("concord", "mitm modules set: ${modules.map { it.name }}")
+        // Apply immediately when a profile is already in force.
+        lastProfile?.let { profile ->
+            scope.launch {
+                runCatching { load(profile).await() }
+                    .onFailure {
+                        DiagLog.log("concord", "mitm module reload failed", it)
+                        CoreEvents.reportNotice("mitm-reload",
+                            "MITM module reload failed: ${it.message}")
+                    }
+            }
+        }
+    }
+
+    /**
+     * Profile file to hand config.apply: the original, or a merged
+     * copy under home with a mitm section appended when modules are
+     * enabled. A profile that already declares mitm: is left alone
+     * (its own section wins; injection skipped and logged) rather
+     * than risking a duplicate-key config.
+     */
+    private fun mergedConfigFile(configFile: File): File {
+        val modules = mitmModules
+        if (modules.isEmpty()) return configFile
+        val text = runCatching { configFile.readText() }.getOrElse {
+            DiagLog.log("concord", "mitm: cannot read profile, injection skipped", it)
+            return configFile
+        }
+        if (Regex("(?m)^mitm\\s*:").containsMatchIn(text)) {
+            DiagLog.log("concord",
+                "mitm: profile already has a mitm section, module injection skipped")
+            CoreEvents.reportNotice("mitm-profile-section",
+                "Profile already has a mitm section; MITM modules not injected")
+            return configFile
+        }
+        val merged = File(home, "config-with-mitm.yaml")
+        val out = StringBuilder(text)
+        if (!text.endsWith("\n")) out.append("\n")
+        out.append("mitm:\n  enable: true\n  decrypt-tls: false\n  modules:\n")
+        for (module in modules) {
+            out.append("    - name: ").append(yamlQuoted(module.name)).append("\n")
+            out.append("      text: |\n")
+            module.text.lineSequence().forEach { line ->
+                out.append("        ").append(line).append("\n")
+            }
+        }
+        runCatching { merged.writeText(out.toString()) }.getOrElse {
+            DiagLog.log("concord", "mitm: cannot write merged config, injection skipped", it)
+            return configFile
+        }
+        DiagLog.log("concord",
+            "mitm: injected ${modules.size} module(s) into ${merged.absolutePath}")
+        return merged
+    }
+
+    private fun yamlQuoted(value: String): String =
+        "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
+
     // --- mainline ---
     override fun load(path: File): CompletableDeferred<Unit> {
         ensureSession()
@@ -309,9 +376,10 @@ class ConcordCore(private val home: File, private val sdkInt: Int) : ProxyCore {
             // file inside it is always config.yaml (Go core does the
             // same join natively). Concord opens the path as a file.
             val configFile = if (path.isDirectory) File(path, "config.yaml") else path
+            val effective = mergedConfigFile(configFile)
             rpc.call("config.apply", buildJsonObject {
                 putJsonObject("source") {
-                    putJsonObject("whole") { put("path", configFile.absolutePath) }
+                    putJsonObject("whole") { put("path", effective.absolutePath) }
                 }
             })
             lastProfile = path

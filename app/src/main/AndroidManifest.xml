@@ -173,6 +173,11 @@
             android:exported="false"
             android:label="@string/meta_features" />
         <activity
+            android:name=".MitmModulesActivity"
+            android:configChanges="uiMode"
+            android:exported="false"
+            android:label="MITM Modules" />
+        <activity
             android:name=".AccessControlActivity"
             android:configChanges="uiMode"
             android:exported="false"
