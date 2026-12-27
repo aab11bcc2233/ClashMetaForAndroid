@@ -1026,30 +1026,136 @@ class ConcordCore(private val home: File, private val sdkInt: Int) : ProxyCore {
             unifiedDelay = session.unifiedDelay ?: persist.unifiedDelay,
             tcpConcurrent = session.tcpConcurrent ?: persist.tcpConcurrent,
             findProcessMode = session.findProcessMode ?: persist.findProcessMode,
+            geodataMode = session.geodataMode ?: persist.geodataMode,
+            externalControllerCors = mergeCors(persist.externalControllerCors, session.externalControllerCors),
+            dns = mergeDns(persist.dns, session.dns),
+            app = ConfigurationOverride.App(
+                appendSystemDns = session.app.appendSystemDns ?: persist.app.appendSystemDns),
+            sniffer = mergeSniffer(persist.sniffer, session.sniffer),
+            geoxurl = ConfigurationOverride.GeoXUrl(
+                geoip = session.geoxurl.geoip ?: persist.geoxurl.geoip,
+                mmdb = session.geoxurl.mmdb ?: persist.geoxurl.mmdb,
+                geosite = session.geoxurl.geosite ?: persist.geoxurl.geosite),
+        )
+    }
+
+    private fun mergeCors(
+        p: ConfigurationOverride.ExternalControllerCors,
+        s: ConfigurationOverride.ExternalControllerCors,
+    ) = ConfigurationOverride.ExternalControllerCors(
+        allowOrigins = s.allowOrigins ?: p.allowOrigins,
+        allowPrivateNetwork = s.allowPrivateNetwork ?: p.allowPrivateNetwork,
+    )
+
+    private fun mergeDns(
+        p: ConfigurationOverride.Dns, s: ConfigurationOverride.Dns,
+    ) = ConfigurationOverride.Dns(
+        enable = s.enable ?: p.enable,
+        preferH3 = s.preferH3 ?: p.preferH3,
+        listen = s.listen ?: p.listen,
+        ipv6 = s.ipv6 ?: p.ipv6,
+        useHosts = s.useHosts ?: p.useHosts,
+        enhancedMode = s.enhancedMode ?: p.enhancedMode,
+        nameServer = s.nameServer ?: p.nameServer,
+        fallback = s.fallback ?: p.fallback,
+        defaultServer = s.defaultServer ?: p.defaultServer,
+        fakeIpFilter = s.fakeIpFilter ?: p.fakeIpFilter,
+        fakeIPFilterMode = s.fakeIPFilterMode ?: p.fakeIPFilterMode,
+        fallbackFilter = ConfigurationOverride.DnsFallbackFilter(
+            geoIp = s.fallbackFilter.geoIp ?: p.fallbackFilter.geoIp,
+            geoIpCode = s.fallbackFilter.geoIpCode ?: p.fallbackFilter.geoIpCode,
+            ipcidr = s.fallbackFilter.ipcidr ?: p.fallbackFilter.ipcidr,
+            domain = s.fallbackFilter.domain ?: p.fallbackFilter.domain,
+        ),
+        nameserverPolicy = s.nameserverPolicy ?: p.nameserverPolicy,
+    )
+
+    private fun mergeSniffer(
+        p: ConfigurationOverride.Sniffer, s: ConfigurationOverride.Sniffer,
+    ): ConfigurationOverride.Sniffer {
+        fun proto(
+            a: ConfigurationOverride.ProtocolConig, b: ConfigurationOverride.ProtocolConig,
+        ) = ConfigurationOverride.ProtocolConig(
+            ports = b.ports ?: a.ports,
+            overrideDestination = b.overrideDestination ?: a.overrideDestination,
+        )
+        return ConfigurationOverride.Sniffer(
+            enable = s.enable ?: p.enable,
+            sniff = ConfigurationOverride.Sniff(
+                http = proto(p.sniff.http, s.sniff.http),
+                tls = proto(p.sniff.tls, s.sniff.tls),
+                quic = proto(p.sniff.quic, s.sniff.quic),
+            ),
+            forceDnsMapping = s.forceDnsMapping ?: p.forceDnsMapping,
+            parsePureIp = s.parsePureIp ?: p.parsePureIp,
+            overrideDestination = s.overrideDestination ?: p.overrideDestination,
+            forceDomain = s.forceDomain ?: p.forceDomain,
+            skipDomain = s.skipDomain ?: p.skipDomain,
+            skipSrcAddress = s.skipSrcAddress ?: p.skipSrcAddress,
+            skipDstAddress = s.skipDstAddress ?: p.skipDstAddress,
         )
     }
 
     private fun overridePatch(o: ConfigurationOverride): JsonObject = buildJsonObject {
-        o.mixedPort?.let { put("mixedPort", it) }
+        // Blank/out-of-range values mean "do not modify" in the UI;
+        // sending them would override the profile (or reject the
+        // whole patch). Same guard as externalController/secret.
+        o.mixedPort?.takeIf { it in 0..65535 }?.let { put("mixedPort", it) }
         o.allowLan?.let { put("allowLan", it) }
-        o.bindAddress?.let { put("bindAddress", it) }
+        o.bindAddress?.takeIf { it.isNotBlank() }?.let { put("bindAddress", it) }
         o.authentication?.let { auth -> putJsonArray("authentication") { auth.forEach { add(it) } } }
-        o.mode?.let { put("mode", it.name.lowercase()) }
-        o.logLevel?.let { put("logLevel", it.name.lowercase()) }
+        o.mode?.takeIf { it.name in setOf("Direct", "Global", "Rule") }
+            ?.let { put("mode", it.name.lowercase()) }
+        o.logLevel?.takeIf { it.name != "Unknown" }
+            ?.let { put("logLevel", it.name.lowercase()) }
         o.ipv6?.let { put("ipv6", it) }
         o.unifiedDelay?.let { put("unifiedDelay", it) }
         o.tcpConcurrent?.let { put("tcpConcurrent", it) }
         o.findProcessMode?.let { put("findProcessMode", it.name.lowercase()) }
         o.externalController?.takeIf { it.isNotBlank() }?.let { put("externalController", it) }
         o.secret?.takeIf { it.isNotBlank() }?.let { put("secret", it) }
+        val cors = o.externalControllerCors
+        if (cors.allowOrigins != null || cors.allowPrivateNetwork != null) {
+            putJsonObject("externalControllerCors") {
+                cors.allowOrigins?.let { origins ->
+                    putJsonArray("allowOrigins") { origins.forEach { add(it) } }
+                }
+                cors.allowPrivateNetwork?.let { put("allowPrivateNetwork", it) }
+            }
+        }
     }
 
     private fun hasUnpatchableOverride(o: ConfigurationOverride): Boolean =
         o.httpPort != null || o.socksPort != null || o.redirectPort != null ||
             o.tproxyPort != null || o.externalControllerTLS != null ||
             o.hosts != null || o.geodataMode != null ||
-            o.dns.enable != null || o.dns.nameServer != null ||
-            o.sniffer.enable != null
+            o.app.appendSystemDns != null ||
+            o.geoxurl.geoip != null || o.geoxurl.mmdb != null ||
+            o.geoxurl.geosite != null ||
+            o.dns.enable != null || o.dns.preferH3 != null ||
+            o.dns.listen != null || o.dns.ipv6 != null ||
+            o.dns.useHosts != null || o.dns.enhancedMode != null ||
+            o.dns.nameServer != null || o.dns.fallback != null ||
+            o.dns.defaultServer != null || o.dns.fakeIpFilter != null ||
+            o.dns.fakeIPFilterMode != null ||
+            o.dns.fallbackFilter.geoIp != null ||
+            o.dns.fallbackFilter.geoIpCode != null ||
+            o.dns.fallbackFilter.ipcidr != null ||
+            o.dns.fallbackFilter.domain != null ||
+            o.dns.nameserverPolicy != null ||
+            o.sniffer.enable != null ||
+            o.sniffer.sniff.http.ports != null ||
+            o.sniffer.sniff.http.overrideDestination != null ||
+            o.sniffer.sniff.tls.ports != null ||
+            o.sniffer.sniff.tls.overrideDestination != null ||
+            o.sniffer.sniff.quic.ports != null ||
+            o.sniffer.sniff.quic.overrideDestination != null ||
+            o.sniffer.forceDnsMapping != null ||
+            o.sniffer.parsePureIp != null ||
+            o.sniffer.overrideDestination != null ||
+            o.sniffer.forceDomain != null || o.sniffer.skipDomain != null ||
+            o.sniffer.skipSrcAddress != null ||
+            o.sniffer.skipDstAddress != null
 
     // Effective inbound settings from config.general (schema GeneralState):
     // ports, allowLan and whether authentication is set (user names only
