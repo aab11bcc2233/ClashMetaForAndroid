@@ -59,6 +59,12 @@ interface ProxyCore {
     fun patchOverride(slot: Clash.OverrideSlot, configuration: ConfigurationOverride)
     fun clearOverride(slot: Clash.OverrideSlot)
     fun queryConfiguration(): UiConfiguration
+    /**
+     * Replace the MITM module set (Capability.Mitm kernels only).
+     * Default is a no-op; unsupported kernels override to report via
+     * CoreEvents. Must never throw into the UI.
+     */
+    fun setMitmModules(modules: List<MitmModule>) {}
     fun subscribeLogcat(): ReceiveChannel<LogMessage>
     fun setAgeSecretKey(key: String?)
     fun genX25519KeyPair(): AgeKeyPair

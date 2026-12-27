@@ -61,6 +61,7 @@ object Clash {
     fun patchOverride(slot: OverrideSlot, configuration: ConfigurationOverride) = core.patchOverride(slot, configuration)
     fun clearOverride(slot: OverrideSlot) = core.clearOverride(slot)
     fun queryConfiguration(): UiConfiguration = core.queryConfiguration()
+    fun setMitmModules(modules: List<MitmModule>) = core.setMitmModules(modules)
     fun subscribeLogcat(): ReceiveChannel<LogMessage> = core.subscribeLogcat()
     fun setAgeSecretKey(key: String?) = core.setAgeSecretKey(key)
     fun genX25519KeyPair(): AgeKeyPair = core.genX25519KeyPair()
