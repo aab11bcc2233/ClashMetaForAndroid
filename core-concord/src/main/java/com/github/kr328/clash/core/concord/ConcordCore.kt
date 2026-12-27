@@ -378,6 +378,32 @@ class ConcordCore(private val home: File, private val sdkInt: Int) : ProxyCore {
      * profile works with no Override set.
      */
     @Volatile private var lastController: String? = null
+    @Volatile private var lastSecret: String? = null
+
+    // Top-level YAML scalar: whole value, quotes stripped (with
+    // double-quote escapes undone), inline comment dropped only
+    // when unquoted. A secret may contain '#' or spaces inside
+    // quotes; a [^#\s]+ capture would truncate it.
+    private fun yamlScalar(raw: String): String? {
+        val v = raw.trim()
+        if (v.isEmpty()) return null
+        if (v.startsWith("\"")) {
+            val end = generateSequence(1) { it + 1 }
+                .firstOrNull { it >= v.length || (v[it] == '"' && v[it - 1] != '\\') }
+                ?: return null
+            if (end >= v.length) return null
+            return v.substring(1, end)
+                .replace("\\\"", "\"").replace("\\\\", "\\")
+                .takeIf { it.isNotBlank() }
+        }
+        if (v.startsWith("'")) {
+            val end = v.indexOf('\'', 1)
+            if (end < 0) return null
+            return v.substring(1, end).replace("''", "'")
+                .takeIf { it.isNotBlank() }
+        }
+        return v.substringBefore(" #").trim().takeIf { it.isNotBlank() }
+    }
 
     private fun hostSettings(configFile: File): JsonObject {
         val merged = synchronized(overrides) {
@@ -391,16 +417,20 @@ class ConcordCore(private val home: File, private val sdkInt: Int) : ProxyCore {
         if (controller == null || secret == null) {
             val lines = runCatching { configFile.readLines() }.getOrDefault(emptyList())
             for (line in lines) {
-                val match = Regex("""^(external-controller|secret):\s*['"]?([^'"#\s]+)""")
+                val match = Regex("""^(external-controller|secret):\s*(.+)$""")
                     .find(line) ?: continue
+                val value = yamlScalar(match.groupValues[2]) ?: continue
                 if (match.groupValues[1] == "external-controller" && controller == null)
-                    controller = match.groupValues[2]
+                    controller = value
                 if (match.groupValues[1] == "secret" && secret == null)
-                    secret = match.groupValues[2]
+                    secret = value
             }
         }
         lastController = controller
-        DiagLog.log("concord", "external-controller host setting: ${controller ?: "none"}")
+        lastSecret = secret
+        DiagLog.log("concord",
+            "external-controller host setting: ${controller ?: "none"}" +
+                " secret=${if (secret == null) "none" else "len " + secret.length}")
         return buildJsonObject {
             controller?.let { put("externalController", it) }
             secret?.let { put("secret", it) }
@@ -437,9 +467,14 @@ class ConcordCore(private val home: File, private val sdkInt: Int) : ProxyCore {
                 runCatching {
                     rpc.call("config.patch", buildJsonObject {
                         put("externalController", "")
+                        put("secret", "")
                     })
                     rpc.call("config.patch", buildJsonObject {
                         put("externalController", controller)
+                        // Secret rides along: a patch that only moves
+                        // the address leaves whatever secret the
+                        // controller task already holds in force.
+                        lastSecret?.let { put("secret", it) }
                     })
                     DiagLog.log("concord", "external-controller rebound: $controller")
                 }.onFailure {
