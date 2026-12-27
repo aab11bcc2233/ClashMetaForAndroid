@@ -10,6 +10,8 @@ import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import com.github.kr328.clash.common.log.DiagLog
 import com.github.kr328.clash.core.model.MitmModuleEntry
 import com.github.kr328.clash.core.model.MitmModuleStore
@@ -58,6 +60,14 @@ class MitmModulesActivity : AppCompatActivity(), CoroutineScope by MainScope() {
             orientation = LinearLayout.VERTICAL
         }
         root.addView(ScrollView(this).apply { addView(listLayout) })
+        // Edge-to-edge is enforced on recent Android; keep the buttons
+        // below the status bar.
+        ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            val pad = (16 * resources.displayMetrics.density).toInt()
+            view.setPadding(pad + bars.left, pad + bars.top, pad + bars.right, pad + bars.bottom)
+            insets
+        }
         setContentView(root)
         refreshList()
     }
