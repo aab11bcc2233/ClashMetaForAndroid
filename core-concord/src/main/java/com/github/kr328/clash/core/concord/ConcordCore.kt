@@ -10,6 +10,8 @@ import com.github.kr328.clash.core.model.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.ReceiveChannel
+import kotlinx.serialization.builtins.MapSerializer
+import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.*
 import java.io.File
 import java.net.HttpURLConnection
@@ -137,6 +139,7 @@ class ConcordCore(private val home: File, private val sdkInt: Int) : ProxyCore {
             }
             session = opened
             startEngineStateWatch()
+            startEventsWatch()
             DiagLog.log("concord", "session established id=$opened version=$serverVersion")
             DiagLog.memorySnapshot("session established")
         }
@@ -295,6 +298,128 @@ class ConcordCore(private val home: File, private val sdkInt: Int) : ProxyCore {
         }
     }
 
+    // store-selected: embedded Concord ignores the profile flag and
+    // uses only the selections the host supplies with config.apply
+    // (compatibility.md "Embedded cores use the selections supplied
+    // by the host"), so the adapter is the store: picks persist to
+    // home/selected.json (atomic tmp+rename, like the override
+    // slot), ride along on every apply, and events.watch state
+    // changes keep the file current for picks made anywhere (app UI
+    // via proxy.select, dashboard via external-controller, core
+    // fallback clears). Implemented here, not in ProxyCore: mihomo
+    // stores picks itself and must not get a second replay, and
+    // core-meow keeps its own behaviour untouched.
+    private val selectionFile = File(home, "selected.json")
+    private val selections = mutableMapOf<String, String>()
+    @Volatile private var storeSelected = true
+    @Volatile private var eventsWatch: ConcordRpc.WatchHandle? = null
+
+    init {
+        runCatching {
+            if (selectionFile.isFile) {
+                val restored = overrideJson.decodeFromString(
+                    MapSerializer(String.serializer(), String.serializer()),
+                    selectionFile.readText(),
+                )
+                synchronized(selections) { selections.putAll(restored) }
+                DiagLog.log("concord", "selection: restored ${restored.size} pick(s) from disk")
+            }
+        }.onFailure {
+            DiagLog.log("concord", "selection: restore failed", it)
+        }
+    }
+
+    private fun saveSelections() {
+        if (!storeSelected) return
+        runCatching {
+            val snapshot = synchronized(selections) { selections.toMap() }
+            home.mkdirs()
+            val tmp = File(home, "selected.json.tmp")
+            tmp.writeText(overrideJson.encodeToString(
+                MapSerializer(String.serializer(), String.serializer()), snapshot))
+            if (!tmp.renameTo(selectionFile)) {
+                selectionFile.writeText(overrideJson.encodeToString(
+                    MapSerializer(String.serializer(), String.serializer()), snapshot))
+                tmp.delete()
+            }
+        }.onFailure {
+            DiagLog.log("concord", "selection: save failed", it)
+        }
+    }
+
+    private fun recordSelection(group: String, proxy: String) {
+        if (!storeSelected || group.isEmpty()) return
+        val changed = synchronized(selections) {
+            if (proxy.isEmpty()) selections.remove(group) != null
+            else selections.put(group, proxy) != proxy
+        }
+        if (changed) {
+            DiagLog.log("concord", "selection: $group -> ${proxy.ifEmpty { "(cleared)" }}")
+            saveSelections()
+        }
+    }
+
+    private fun startEventsWatch() {
+        if (eventsWatch != null) return
+        scope.launch {
+            runCatching {
+                // state=true: stateChanged for every pick change from
+                // any origin (host/controller/core), in effect order.
+                eventsWatch = rpc.watch("events.watch", buildJsonObject {
+                    put("state", true)
+                }) { event ->
+                    val change = event.jsonObject["change"]?.jsonObject
+                    if (change?.get("type")?.jsonPrimitive?.contentOrNull == "selected") {
+                        recordSelection(
+                            change["group"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                            change["proxy"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                        )
+                    }
+                }
+            }.onFailure {
+                DiagLog.log("concord", "selection: events.watch failed", it)
+            }
+        }
+    }
+
+    // profile.store-selected from the profile text (block or inline
+    // form); absent means true, matching mihomo/standalone Concord.
+    // Embedded core ignores the flag, so the adapter honours it:
+    // false = neither restore nor record picks for this profile.
+    private fun profileStoreSelected(configFile: File): Boolean {
+        val lines = runCatching { configFile.readLines() }.getOrDefault(emptyList())
+        var inProfile = false
+        for (line in lines) {
+            Regex("""^profile:\s*\{(.*)\}""").find(line)?.let { inline ->
+                Regex("""store-selected:\s*(true|false)""")
+                    .find(inline.groupValues[1])?.let {
+                        return it.groupValues[1] == "true"
+                    }
+                return true
+            }
+            if (Regex("""^profile:\s*(#.*)?$""").containsMatchIn(line)) {
+                inProfile = true
+                continue
+            }
+            if (inProfile) {
+                if (line.isNotBlank() && !line[0].isWhitespace()) break
+                Regex("""^\s+store-selected:\s*(true|false)""").find(line)?.let {
+                    return it.groupValues[1] == "true"
+                }
+            }
+        }
+        return true
+    }
+
+    private fun selectionJson(configFile: File): JsonObject {
+        storeSelected = profileStoreSelected(configFile)
+        val picks = if (storeSelected) synchronized(selections) { selections.toMap() }
+            else emptyMap()
+        DiagLog.log("concord",
+            "selection: store-selected=$storeSelected, applying ${picks.size} pick(s)")
+        return buildJsonObject { picks.forEach { (group, proxy) -> put(group, proxy) } }
+    }
+
     // uid -> package, fed by notifyInstalledAppsChanged, for the core's
     // resolvePackage callback (PROCESS rules).
     @Volatile private var packagesByUid: Map<Int, String> = emptyMap()
@@ -449,6 +574,7 @@ class ConcordCore(private val home: File, private val sdkInt: Int) : ProxyCore {
                 putJsonObject("source") {
                     putJsonObject("whole") {
                         put("path", effective.absolutePath)
+                        put("selection", selectionJson(configFile))
                         put("host", hostSettings(configFile))
                     }
                 }
@@ -649,6 +775,7 @@ class ConcordCore(private val home: File, private val sdkInt: Int) : ProxyCore {
     // Go PatchSelector, which only fails for unknown/non-selectable groups.
     override fun patchSelector(selector: String, name: String): Boolean = try {
         callBlocking("proxy.select", buildJsonObject { put("group", selector); put("proxy", name) })
+        recordSelection(selector, name)
         true
     } catch (e: Exception) { false }
 
@@ -965,6 +1092,7 @@ class ConcordCore(private val home: File, private val sdkInt: Int) : ProxyCore {
                 putJsonObject("source") {
                     putJsonObject("whole") {
                         put("path", mergedConfigFile(configFile).absolutePath)
+                        put("selection", selectionJson(configFile))
                         put("host", hostSettings(configFile))
                     }
                 }
