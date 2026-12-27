@@ -377,6 +377,8 @@ class ConcordCore(private val home: File, private val sdkInt: Int) : ProxyCore {
      * profile's top-level external-controller/secret lines so a plain
      * profile works with no Override set.
      */
+    @Volatile private var lastController: String? = null
+
     private fun hostSettings(configFile: File): JsonObject {
         val merged = synchronized(overrides) {
             mergeOverrides(
@@ -397,6 +399,7 @@ class ConcordCore(private val home: File, private val sdkInt: Int) : ProxyCore {
                     secret = match.groupValues[2]
             }
         }
+        lastController = controller
         DiagLog.log("concord", "external-controller host setting: ${controller ?: "none"}")
         return buildJsonObject {
             controller?.let { put("externalController", it) }
@@ -425,6 +428,24 @@ class ConcordCore(private val home: File, private val sdkInt: Int) : ProxyCore {
             // Start traffic stream once a profile is in force.
             startTrafficWatch()
             applyOverrides()
+            // Concord's controller task binds once per settings change
+            // and never retries a failed bind (e.g. port still held by
+            // a previous process at first start); re-applying the same
+            // address is deduped. Toggle through empty to force a
+            // rebind on every load.
+            lastController?.let { controller ->
+                runCatching {
+                    rpc.call("config.patch", buildJsonObject {
+                        put("externalController", "")
+                    })
+                    rpc.call("config.patch", buildJsonObject {
+                        put("externalController", controller)
+                    })
+                    DiagLog.log("concord", "external-controller rebound: $controller")
+                }.onFailure {
+                    DiagLog.log("concord", "external-controller rebind failed", it)
+                }
+            }
             logFaults("profile applied")
             Unit
         }.asCompletable()
