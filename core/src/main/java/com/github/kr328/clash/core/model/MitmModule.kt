@@ -1,8 +1,7 @@
 package com.github.kr328.clash.core.model
 
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.decodeFromString
-import kotlinx.serialization.encodeToString
+import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import java.io.File
 import java.security.MessageDigest
@@ -28,6 +27,7 @@ data class MitmModuleEntry(
  */
 object MitmModuleStore {
     private val json = Json { ignoreUnknownKeys = true }
+    private val indexSerializer = ListSerializer(MitmModuleEntry.serializer())
 
     fun dir(clashDir: File): File = File(clashDir, "mitm-modules")
 
@@ -40,7 +40,7 @@ object MitmModuleStore {
         val index = File(dir(clashDir), "index.json")
         if (!index.isFile) return emptyList()
         return runCatching {
-            json.decodeFromString<List<MitmModuleEntry>>(index.readText())
+            json.decodeFromString(indexSerializer, index.readText())
         }.getOrDefault(emptyList())
     }
 
@@ -58,7 +58,7 @@ object MitmModuleStore {
         val dir = dir(clashDir).apply { mkdirs() }
         writeAtomic(File(dir, "${entry.id}.module"), text)
         val entries = list(clashDir).filter { it.id != entry.id } + entry
-        writeAtomic(File(dir, "index.json"), json.encodeToString(entries))
+        writeAtomic(File(dir, "index.json"), json.encodeToString(indexSerializer, entries))
     }
 
     @Synchronized
@@ -67,7 +67,7 @@ object MitmModuleStore {
             if (it.id == id) it.copy(enabled = enabled) else it
         }
         writeAtomic(File(dir(clashDir).apply { mkdirs() }, "index.json"),
-            json.encodeToString(entries))
+            json.encodeToString(indexSerializer, entries))
     }
 
     @Synchronized
@@ -76,7 +76,7 @@ object MitmModuleStore {
         File(dir, "$id.module").delete()
         val entries = list(clashDir).filter { it.id != id }
         writeAtomic(File(dir.apply { mkdirs() }, "index.json"),
-            json.encodeToString(entries))
+            json.encodeToString(indexSerializer, entries))
     }
 
     private fun writeAtomic(file: File, content: String) {
