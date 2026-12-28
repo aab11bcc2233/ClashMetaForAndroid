@@ -1,0 +1,67 @@
+# Daily check for upstream updates: ClashMetaForAndroid (main) and
+# Concord kernel (master). Notifies via Telegram when either moved.
+name: Upstream Watch
+
+on:
+  workflow_dispatch:
+  schedule:
+    # Daily 06:40 Beijing time (22:40 UTC)
+    - cron: '40 22 * * *'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: upstream-watch
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Check upstreams
+        id: check
+        run: |
+          set -euo pipefail
+          CMFA_SHA=$(git ls-remote https://github.com/MetaCubeX/ClashMetaForAndroid.git refs/heads/main | cut -f1)
+          CONCORD_SHA=$(git ls-remote https://github.com/concord-net/concord.git refs/heads/master | cut -f1)
+          echo "cmfa upstream: $CMFA_SHA"
+          echo "concord upstream: $CONCORD_SHA"
+          MSG=""
+          check_one() { # file sha label url
+            LAST=""
+            if [ -f "$1" ]; then LAST=$(cat "$1"); fi
+            if [ "$2" != "$LAST" ]; then
+              echo "$2" > "$1"
+              MSG="${MSG}$3 有更新: $2
+          $4
+          "
+            fi
+          }
+          check_one .upstream-cmfa-sha "$CMFA_SHA" "CMFA 上游" "https://github.com/MetaCubeX/ClashMetaForAndroid/commits/main"
+          check_one .upstream-concord-sha "$CONCORD_SHA" "Concord 内核上游" "https://github.com/concord-net/concord/commits/master"
+          if [ -n "$MSG" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "github-actions[bot]@users.noreply.github.com"
+            git add .upstream-cmfa-sha .upstream-concord-sha
+            git commit -m "chore: record upstream SHAs"
+            git push
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            {
+              echo "msg<<EOF_MSG"
+              printf '%s' "$MSG"
+              echo "EOF_MSG"
+            } >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Notify Telegram
+        if: steps.check.outputs.changed == 'true'
+        run: |
+          curl -fsSL -X POST "https://api.telegram.org/bot${{ secrets.TELEGRAM_BOT_TOKEN }}/sendMessage" \
+            -d chat_id="${{ secrets.TELEGRAM_CHAT_ID }}" \
+            --data-urlencode "text=${{ steps.check.outputs.msg }}"
