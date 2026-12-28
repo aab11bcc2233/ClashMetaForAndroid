@@ -831,7 +831,6 @@ class ConcordCore(private val home: File, private val sdkInt: Int) : ProxyCore {
         // died whenever the phone locked and only recovered on unlock
         // or VPN restart. Concord has no finer-grained suspend RPC
         // (schema: engine.start/engine.stop only), so parity is no-op.
-        DiagLog.log("concord", "suspendCore suspended=$suspended (no-op, upstream parity)")
     }
 
     override fun forceGc() { callBlocking("core.releaseMemory") }
