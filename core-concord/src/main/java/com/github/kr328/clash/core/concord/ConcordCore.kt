@@ -559,6 +559,21 @@ class ConcordCore(private val home: File, private val sdkInt: Int) : ProxyCore {
                     secret = value
             }
         }
+        // An age-encrypted profile cannot be scanned for the
+        // controller/secret lines; reuse the last pair learned from a
+        // plaintext profile, persisted in the app-private home dir.
+        val hostFile = File(home, "controller-host.txt")
+        if (controller != null && secret != null) {
+            runCatching { hostFile.writeText("$controller\n$secret\n") }
+        } else if (controller == null && secret == null) {
+            val saved = runCatching { hostFile.readLines() }.getOrDefault(emptyList())
+            if (saved.size >= 2 && saved[0].isNotBlank()) {
+                controller = saved[0].trim()
+                secret = saved[1].trim().takeIf { it.isNotBlank() }
+                DiagLog.log("concord",
+                    "external-controller from saved host settings (encrypted profile?)")
+            }
+        }
         lastController = controller
         lastSecret = secret
         DiagLog.log("concord",
