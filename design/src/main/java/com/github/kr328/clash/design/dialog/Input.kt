@@ -1,6 +1,9 @@
 package com.github.kr328.clash.design.dialog
 
 import android.content.Context
+import android.os.Build
+import android.view.View
+import android.view.autofill.AutofillManager
 import androidx.appcompat.app.AlertDialog
 import androidx.core.widget.doOnTextChanged
 import com.github.kr328.clash.design.R
@@ -16,8 +19,11 @@ suspend fun Context.requestModelTextInput(
     hint: CharSequence? = null,
     error: CharSequence? = null,
     validator: Validator = ValidatorAcceptAll,
+    autofillHints: Array<String>? = null,
 ): String {
-    return this.requestModelTextInput(initial, title, null, hint, error, validator)!!
+    return this.requestModelTextInput(
+        initial, title, null, hint, error, validator, autofillHints
+    )!!
 }
 
 suspend fun Context.requestModelTextInput(
@@ -27,6 +33,7 @@ suspend fun Context.requestModelTextInput(
     hint: CharSequence? = null,
     error: CharSequence? = null,
     validator: Validator = ValidatorAcceptAll,
+    autofillHints: Array<String>? = null,
 ): String? {
     return suspendCancellableCoroutine {
         val binding = DialogTextFieldBinding
@@ -68,6 +75,18 @@ suspend fun Context.requestModelTextInput(
 
             binding.textField.apply {
                 binding.textLayout.isErrorEnabled = error != null
+
+                // Let password managers fill this field (e.g. the age
+                // secret key). The dialog window needs an explicit
+                // request; focus alone does not always trigger it.
+                if (autofillHints != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    setAutofillHints(*autofillHints)
+                    importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_YES
+                    post {
+                        context.getSystemService(AutofillManager::class.java)
+                            ?.requestAutofill(this)
+                    }
+                }
 
                 doOnTextChanged { text, _, _, _ ->
                     if (!validator(text?.toString() ?: "")) {

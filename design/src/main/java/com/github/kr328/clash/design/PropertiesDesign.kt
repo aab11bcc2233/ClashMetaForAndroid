@@ -128,7 +128,8 @@ class PropertiesDesign(context: Context) : Design<PropertiesDesign.Request>(cont
                 title = context.getText(R.string.age_secret_key),
                 hint = context.getText(R.string.age_secret_key_hint),
                 error = context.getText(R.string.age_secret_key_error),
-                validator = ValidatorAgeSecretKey
+                validator = ValidatorAgeSecretKey,
+                autofillHints = arrayOf(View.AUTOFILL_HINT_PASSWORD)
             )
 
             val newKey = ageSecretKey.ifBlank { null }
