@@ -1342,7 +1342,7 @@ class ConcordCore(private val home: File, private val sdkInt: Int) : ProxyCore {
     // armored profile and providers without their own age-secret-key
     // with it; the key itself never enters the profile file or logs.
     override fun setAgeSecretKey(key: String?) {
-        ageSecretKey = key?.takeIf { it.isNotBlank() }
+        ageSecretKey = key?.trim()?.takeIf { it.isNotBlank() }
         DiagLog.log("concord", when {
             ageSecretKey == null -> "age secret key cleared"
             ageSecretKey!!.startsWith("AGE-SECRET-KEY-PQ-") ->
@@ -1373,7 +1373,7 @@ class ConcordCore(private val home: File, private val sdkInt: Int) : ProxyCore {
     // uppercase AGE-SECRET-KEY-1… / AGE-SECRET-KEY-PQ-1… with a valid
     // checksum, matching what the core accepts.
     override fun veritySecretKeys(vararg secretKeys: String): Boolean =
-        secretKeys.isNotEmpty() && secretKeys.all { isAgeSecretKey(it) }
+        secretKeys.isNotEmpty() && secretKeys.all { isAgeSecretKey(it.trim()) }
     override fun toPublicKeys(vararg secretKeys: String): List<String> =
         unsupported("age-secret-key", emptyList())
     override fun verityPublicKeys(vararg publicKeys: String): Boolean =
