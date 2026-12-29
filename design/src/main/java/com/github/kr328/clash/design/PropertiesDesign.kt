@@ -112,7 +112,11 @@ class PropertiesDesign(context: Context) : Design<PropertiesDesign.Request>(cont
                 title = context.getText(R.string.url),
                 hint = context.getText(R.string.profile_url),
                 error = context.getText(R.string.accept_http_content),
-                validator = ValidatorHttpUrl
+                validator = ValidatorHttpUrl,
+                // Username hint pairs with the age key's password hint:
+                // one vault entry, username = subscription URL,
+                // password = age secret key.
+                autofillHints = arrayOf(View.AUTOFILL_HINT_USERNAME)
             )
 
             if (url != profile.source) {
