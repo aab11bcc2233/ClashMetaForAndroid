@@ -23,6 +23,7 @@ jobs:
         run: |
           set -a; . ./build-config.env; set +a
           echo "CONCORD_COMMIT=$CONCORD_COMMIT" >> "$GITHUB_ENV"
+          echo "CONCORD_REPO=${CONCORD_REPO:-https://github.com/concord-net/concord.git}" >> "$GITHUB_ENV"
           echo "go_version=$GO_VERSION" >> "$GITHUB_OUTPUT"
           echo "rust_version=$RUST_VERSION" >> "$GITHUB_OUTPUT"
 
@@ -31,7 +32,7 @@ jobs:
 
       - name: Checkout Concord core (pinned)
         run: |
-          git clone https://github.com/concord-net/concord.git concord
+          git clone "$CONCORD_REPO" concord
           git -C concord checkout $CONCORD_COMMIT
 
       # Concord is fat LTO + codegen-units=1; without swap the link step
