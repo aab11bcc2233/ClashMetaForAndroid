@@ -21,8 +21,10 @@ import java.util.Date
 
 /**
  * Concord adapter (PoC). Mainline methods are wired to JSON-RPC
- * (schema/api.json). Everything not yet wired — including age-secret-key,
- * which neither Rust kernel supports — is a safe no-op/default plus a
+ * (schema/api.json). Everything not yet wired — including the age-key
+ * profile flow (the kernel decrypts age-armored providers, X25519 and
+ * PQ, but no RPC takes a key for a whole profile) — is a safe
+ * no-op/default plus a
  * throttled CoreEvents notice (toast in the app layer); it must never
  * throw into the UI. Synchronous ProxyCore signatures block on RPC via
  * runBlocking, matching the old JNI call semantics.
@@ -893,7 +895,7 @@ class ConcordCore(private val home: File, private val sdkInt: Int) : ProxyCore {
     }
 
     // Go HealthCheck(name) tests every member of the named group through
-    // its providers; delay.run over the group's members is the equivalent.
+    // its providers; delay.test over the group's members is the equivalent.
     override fun healthCheck(name: String): CompletableDeferred<Unit> =
         scope.async {
             val members = runCatching {
@@ -914,19 +916,23 @@ class ConcordCore(private val home: File, private val sdkInt: Int) : ProxyCore {
     }
 
     private suspend fun runDelayTest(members: List<String>) {
-        // delay.run is a stream: result events, then {"type":"done"}.
-        val done = CompletableDeferred<Unit>()
-        val handle = rpc.watch("delay.run", buildJsonObject {
-            putJsonArray("proxies") { members.forEach { add(it) } }
-        }) { event ->
-            if (event.jsonObject["type"]?.jsonPrimitive?.contentOrNull == "done") {
-                done.complete(Unit)
+        // delay.run was removed upstream; delay.test measures one proxy
+        // per call, so fan out in bounded batches. Results land in the
+        // core's proxy states, which the UI reads back.
+        withTimeoutOrNull(DELAY_RUN_TIMEOUT_MS) {
+            members.chunked(DELAY_TEST_BATCH).forEach { batch ->
+                coroutineScope {
+                    batch.map { member ->
+                        async {
+                            runCatching {
+                                rpc.call("delay.test", buildJsonObject {
+                                    put("proxy", member)
+                                })
+                            }
+                        }
+                    }.awaitAll()
+                }
             }
-        }
-        try {
-            withTimeoutOrNull(DELAY_RUN_TIMEOUT_MS) { done.await() }
-        } finally {
-            handle.cancel()
         }
     }
 
@@ -975,7 +981,7 @@ class ConcordCore(private val home: File, private val sdkInt: Int) : ProxyCore {
     // then parse. Here: download in Kotlin, validate via config.validate;
     // providers are fetched by the core itself on config.apply, so the
     // FetchProviders phase has no separate step. A subscription that is
-    // not a Clash profile (link list) is detected via convert.subscription
+    // not a Clash profile (link list) is detected via convert.decodeLinks
     // and reported as an error instead of silently "valid".
     override fun fetchAndValid(path: File, url: String, force: Boolean,
         reportStatus: (FetchStatus) -> Unit): CompletableDeferred<Unit> =
@@ -994,11 +1000,8 @@ class ConcordCore(private val home: File, private val sdkInt: Int) : ProxyCore {
                 putJsonObject("profile") { put("path", profileRef) }
             }).jsonObject["issues"]?.jsonArray.orEmpty()
             if (issues.isNotEmpty()) {
-                val proxies = runCatching {
-                    rpc.call("convert.subscription", buildJsonObject {
-                        putJsonObject("profile") { put("path", profileRef) }
-                    }).jsonObject["proxies"]?.jsonArray?.size ?: 0
-                }.getOrDefault(0)
+                val proxies = runCatching { countLinkListProxies(configFile) }
+                    .getOrDefault(0)
                 val first = issues.first().jsonObject["message"]
                     ?.jsonPrimitive?.contentOrNull ?: "invalid profile"
                 throw IllegalStateException(
@@ -1007,6 +1010,29 @@ class ConcordCore(private val home: File, private val sdkInt: Int) : ProxyCore {
             }
             Unit
         }.asCompletable()
+
+    /**
+     * How many share links the downloaded file decodes to (0 for a YAML
+     * profile or anything else). Link-list subscriptions arrive either
+     * as plain lines or as one base64 blob; convert.decodeLinks takes
+     * lines and answers one result array per line, empty for non-links.
+     */
+    private suspend fun countLinkListProxies(configFile: File): Int {
+        if (configFile.length() > 4 * 1024 * 1024) return 0
+        val text = configFile.readText().trim()
+        val lines = if (text.contains("://")) {
+            text.lines()
+        } else {
+            runCatching {
+                String(java.util.Base64.getMimeDecoder().decode(text)).lines()
+            }.getOrDefault(emptyList())
+        }.map { it.trim() }.filter { it.isNotEmpty() }.take(2000)
+        if (lines.isEmpty()) return 0
+        val results = rpc.call("convert.decodeLinks", buildJsonObject {
+            putJsonArray("lines") { lines.forEach { add(it) } }
+        }).jsonObject["results"]?.jsonArray ?: return 0
+        return results.count { (it as? JsonArray)?.isNotEmpty() == true }
+    }
 
     private fun downloadProfile(url: String, target: File, reportStatus: (FetchStatus) -> Unit) {
         val connection = URL(url).openConnection() as HttpURLConnection
@@ -1320,6 +1346,7 @@ class ConcordCore(private val home: File, private val sdkInt: Int) : ProxyCore {
 }
 
 private const val DELAY_RUN_TIMEOUT_MS = 60_000L
+private const val DELAY_TEST_BATCH = 16
 
 /** Parses the core's "host:port" callback strings (IPv6 in brackets). */
 private fun parseHostPort(value: String): InetSocketAddress {
