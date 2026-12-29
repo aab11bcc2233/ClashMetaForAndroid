@@ -34,9 +34,10 @@ class ConcordCore(private val home: File, private val sdkInt: Int) : ProxyCore {
     override fun capabilities(): Set<Capability> = setOf(
         Capability.FakeIpFilterRuleMode, Capability.Mitm, Capability.SmartGroup,
         Capability.LanAcl, Capability.ExternalController, Capability.PerProcessUid,
-        Capability.MemoryStats
-        // No AgeSubscription (unsupported by both Rust kernels); override
-        // slots are shell-simulated + config.patch, not native slots.
+        Capability.MemoryStats, Capability.AgeSubscription
+        // AgeSubscription via the fork's global age key (key generation
+        // still unsupported); override slots are shell-simulated +
+        // config.patch, not native slots.
     )
 
     /**
@@ -507,6 +508,11 @@ class ConcordCore(private val home: File, private val sdkInt: Int) : ProxyCore {
     @Volatile private var lastController: String? = null
     @Volatile private var lastSecret: String? = null
 
+    // The profile's age key from the subscription UI (app database, not
+    // the profile file). Rides config.apply/validate as the core's
+    // global key; null clears it on the next apply.
+    @Volatile private var ageSecretKey: String? = null
+
     // Top-level YAML scalar: whole value, quotes stripped (with
     // double-quote escapes undone), inline comment dropped only
     // when unquoted. A secret may contain '#' or spaces inside
@@ -561,6 +567,7 @@ class ConcordCore(private val home: File, private val sdkInt: Int) : ProxyCore {
         return buildJsonObject {
             controller?.let { put("externalController", it) }
             secret?.let { put("secret", it) }
+            put("ageSecretKey", ageSecretKey ?: "")
         }
     }
 
@@ -998,6 +1005,7 @@ class ConcordCore(private val home: File, private val sdkInt: Int) : ProxyCore {
             val profileRef = profileRefOf(configFile)
             val issues = rpc.call("config.validate", buildJsonObject {
                 putJsonObject("profile") { put("path", profileRef) }
+                put("ageSecretKey", ageSecretKey ?: "")
             }).jsonObject["issues"]?.jsonArray.orEmpty()
             if (issues.isNotEmpty()) {
                 val proxies = runCatching { countLinkListProxies(configFile) }
@@ -1329,16 +1337,43 @@ class ConcordCore(private val home: File, private val sdkInt: Int) : ProxyCore {
         )
     }
 
-    // age-secret-key: unsupported by Concord (and meow-rs). No-op + toast.
+    // Global age key: stored here, handed to the core with every
+    // config.apply/validate (host.ageSecretKey). The core decrypts an
+    // armored profile and providers without their own age-secret-key
+    // with it; the key itself never enters the profile file or logs.
     override fun setAgeSecretKey(key: String?) {
-        if (!key.isNullOrBlank()) unsupported("age-secret-key")
+        ageSecretKey = key?.takeIf { it.isNotBlank() }
+        DiagLog.log("concord", when {
+            ageSecretKey == null -> "age secret key cleared"
+            ageSecretKey!!.startsWith("AGE-SECRET-KEY-PQ-") ->
+                "age secret key set (post-quantum)"
+            else -> "age secret key set (x25519)"
+        })
+        // If a config is already in force, push it now so provider
+        // refreshes use it without waiting for the next apply. Before
+        // the first apply the patch is refused; the apply carries it.
+        if (session != 0L) {
+            scope.launch {
+                runCatching {
+                    rpc.call("config.patch", buildJsonObject {
+                        put("ageSecretKey", ageSecretKey ?: "")
+                    })
+                }.onFailure {
+                    DiagLog.log("concord",
+                        "age secret key patch deferred to next apply: ${it.message}")
+                }
+            }
+        }
     }
     override fun genX25519KeyPair(): AgeKeyPair =
         unsupported("age key generation", AgeKeyPair("", ""))
     override fun genHybridKeyPair(): AgeKeyPair =
         unsupported("age key generation", AgeKeyPair("", ""))
+    // Local bech32 check (the UI validator gates key entry on this):
+    // uppercase AGE-SECRET-KEY-1… / AGE-SECRET-KEY-PQ-1… with a valid
+    // checksum, matching what the core accepts.
     override fun veritySecretKeys(vararg secretKeys: String): Boolean =
-        unsupported("age-secret-key", false)
+        secretKeys.isNotEmpty() && secretKeys.all { isAgeSecretKey(it) }
     override fun toPublicKeys(vararg secretKeys: String): List<String> =
         unsupported("age-secret-key", emptyList())
     override fun verityPublicKeys(vararg publicKeys: String): Boolean =
@@ -1347,6 +1382,35 @@ class ConcordCore(private val home: File, private val sdkInt: Int) : ProxyCore {
 
 private const val DELAY_RUN_TIMEOUT_MS = 60_000L
 private const val DELAY_TEST_BATCH = 16
+
+/** Bech32 (BIP-173) checksum check for an age secret key string. */
+private fun isAgeSecretKey(key: String): Boolean {
+    val hrp = when {
+        key.startsWith("AGE-SECRET-KEY-PQ-1") -> "AGE-SECRET-KEY-PQ-"
+        key.startsWith("AGE-SECRET-KEY-1") -> "AGE-SECRET-KEY-"
+        else -> return false
+    }
+    if (key != key.uppercase()) return false
+    val data = key.substring(hrp.length + 1)
+    if (data.length < 6) return false
+    val charset = "qpzry9x8gf2tvdw0s3jn54khce6mua7l"
+    val values = data.map { charset.indexOf(it) }
+    if (values.any { it < 0 }) return false
+    var chk = 1
+    fun polymodStep(v: Int) {
+        val top = chk shr 25
+        chk = ((chk and 0x1ffffff) shl 5) xor v
+        val gen = intArrayOf(0x3b6a57b2, 0x26508e6d, 0x1ea119fa, 0x3d4233dd, 0x2a1462b3)
+        for (i in 0..4) if ((top shr i) and 1 == 1) chk = chk xor gen[i]
+    }
+    // The checksum is computed over the lower-case HRP even though the
+    // key itself is upper-case (age identity encoding).
+    for (c in hrp.lowercase()) polymodStep(c.code shr 5)
+    polymodStep(0)
+    for (c in hrp.lowercase()) polymodStep(c.code and 31)
+    for (v in values) polymodStep(v)
+    return chk == 1
+}
 
 /** Parses the core's "host:port" callback strings (IPv6 in brackets). */
 private fun parseHostPort(value: String): InetSocketAddress {
