@@ -1394,7 +1394,7 @@ private fun isAgeSecretKey(key: String): Boolean {
     val data = key.substring(hrp.length + 1)
     if (data.length < 6) return false
     val charset = "qpzry9x8gf2tvdw0s3jn54khce6mua7l"
-    val values = data.map { charset.indexOf(it) }
+    val values = data.lowercase().map { charset.indexOf(it) }
     if (values.any { it < 0 }) return false
     var chk = 1
     fun polymodStep(v: Int) {
