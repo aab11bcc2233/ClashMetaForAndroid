@@ -1380,19 +1380,50 @@ class ConcordCore(private val home: File, private val sdkInt: Int) : ProxyCore {
             }
         }
     }
-    override fun genX25519KeyPair(): AgeKeyPair =
-        unsupported("age key generation", AgeKeyPair("", ""))
+    override fun genX25519KeyPair(): AgeKeyPair = generateAgeKeyPair("x25519")
     override fun genHybridKeyPair(): AgeKeyPair =
-        unsupported("age key generation", AgeKeyPair("", ""))
+        generateAgeKeyPair("mlkem768-x25519")
+
+    private fun generateAgeKeyPair(kind: String): AgeKeyPair =
+        runCatching {
+            val result = callBlocking("age.generate", buildJsonObject {
+                put("kind", kind)
+            }).jsonObject
+            AgeKeyPair(
+                result["secretKey"]?.jsonPrimitive?.contentOrNull ?: "",
+                result["publicKey"]?.jsonPrimitive?.contentOrNull ?: "",
+            )
+        }.getOrElse {
+            DiagLog.log("concord", "age key generation failed", it)
+            AgeKeyPair("", "")
+        }
     // Local bech32 check (the UI validator gates key entry on this):
     // uppercase AGE-SECRET-KEY-1… / AGE-SECRET-KEY-PQ-1… with a valid
     // checksum, matching what the core accepts.
     override fun veritySecretKeys(vararg secretKeys: String): Boolean =
         secretKeys.isNotEmpty() && secretKeys.all { isAgeSecretKey(it.trim()) }
     override fun toPublicKeys(vararg secretKeys: String): List<String> =
-        unsupported("age-secret-key", emptyList())
+        runCatching {
+            callBlocking("age.publicKeys", buildJsonObject {
+                putJsonArray("secretKeys") {
+                    secretKeys.forEach { add(it.trim()) }
+                }
+            }).jsonObject["publicKeys"]?.jsonArray
+                ?.mapNotNull { it.jsonPrimitive.contentOrNull }
+                ?: emptyList()
+        }.getOrElse {
+            DiagLog.log("concord", "age public key derivation failed", it)
+            emptyList()
+        }
+
     override fun verityPublicKeys(vararg publicKeys: String): Boolean =
-        unsupported("age-secret-key", false)
+        runCatching {
+            callBlocking("age.verifyPublicKeys", buildJsonObject {
+                putJsonArray("publicKeys") {
+                    publicKeys.forEach { add(it.trim()) }
+                }
+            }).jsonObject["valid"]?.jsonPrimitive?.booleanOrNull ?: false
+        }.getOrDefault(false)
 }
 
 private const val DELAY_RUN_TIMEOUT_MS = 60_000L
